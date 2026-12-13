@@ -5,6 +5,12 @@ from datetime import timedelta
 from pathlib import Path
 
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
+
+# Load .env / .env.local from the repository root before reading settings.
+from config.env import _load_env_files as _load_env
+
+_load_env()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -29,6 +35,9 @@ INSTALLED_APPS = [
     "rest_framework",
     "rest_framework_simplejwt",
     "corsheaders",
+    # Listed first so its `migrate` command overrides Django's built-in one
+    # and migrations run against the direct (unpooled) Neon connection.
+    "config",
     "accounts",
     "family",
     "sharing",
@@ -66,12 +75,44 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-DATABASES = {
-    "default": dj_database_url.config(
-        default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
-        conn_max_age=600,
-    )
-}
+# --- Database -------------------------------------------------------------
+# Neon supplies two connection strings:
+#   DATABASE_URL          -> pooled (PgBouncer) endpoint, use for app traffic
+#   DATABASE_URL_UNPOOLED -> direct endpoint, use for schema migrations
+# `dj_database_url` reads DATABASE_URL by default, so the pooled string is
+# used for normal queries. Migrations are run by `manage.py migrate`, which
+# needs a direct connection; that is handled by the `migrate` override in
+# config/management.py.
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
+DATABASE_URL_UNPOOLED = os.environ.get("DATABASE_URL_UNPOOLED", "")
+
+if DATABASE_URL:
+    DATABASES = {
+        "default": dj_database_url.config(
+            default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
+            conn_max_age=600,
+            conn_health_checks=True,
+        )
+    }
+    # PgBouncer (the Neon pooler) rejects session-level startup parameters,
+    # so `statement_timeout` must not be sent in the startup packet. Neon
+    # also requires TLS, hence `sslmode=require`.
+    DATABASES["default"]["OPTIONS"] = {
+        "connect_timeout": 10,
+        "sslmode": "require",
+    }
+    if not DATABASE_URL_UNPOOLED:
+        raise ImproperlyConfigured(
+            "DATABASE_URL_UNPOOLED must be set when DATABASE_URL is set: "
+            "migrations need a direct connection, not the pooled endpoint."
+        )
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "db.sqlite3",
+        }
+    }
 
 AUTH_USER_MODEL = "accounts.User"
 
@@ -115,11 +156,51 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
-STORAGES = {
-    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
-    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
-}
-MEDIA_URL = "media/"
+
+# --- Object storage ------------------------------------------------------
+# Neon Object Storage is S3-compatible and branches with the database. It
+# injects AWS-standard env vars (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY,
+# AWS_ENDPOINT_URL_S3, AWS_REGION) so the AWS SDK works with no extra config.
+# Neon requires path-style addressing, hence `s3.addressing_style: path`.
+AWS_ACCESS_KEY_ID = os.environ.get("AWS_ACCESS_KEY_ID", "")
+AWS_SECRET_ACCESS_KEY = os.environ.get("AWS_SECRET_ACCESS_KEY", "")
+AWS_ENDPOINT_URL_S3 = os.environ.get("AWS_ENDPOINT_URL_S3", "")
+AWS_REGION = os.environ.get("AWS_REGION", "")
+NEON_STORAGE_BUCKET = os.environ.get("NEON_STORAGE_BUCKET", "uploads")
+
+USE_NEON_STORAGE = bool(
+    AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY and AWS_ENDPOINT_URL_S3
+)
+
+if USE_NEON_STORAGE:
+    STORAGES = {
+        "default": {
+            "BACKEND": "storages.backends.s3.S3Storage",
+            "OPTIONS": {
+                "bucket_name": NEON_STORAGE_BUCKET,
+                "endpoint_url": AWS_ENDPOINT_URL_S3,
+                "region_name": AWS_REGION,
+                # Neon only supports path-style addressing.
+                "addressing_style": "path",
+                "default_acl": None,
+                "querystring_auth": True,
+                "signature_version": "s3v4",
+            },
+        },
+        "staticfiles": {
+            "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"
+        },
+    }
+    MEDIA_URL = f"https://{AWS_ENDPOINT_URL_S3.split('//')[-1]}/{NEON_STORAGE_BUCKET}/"
+else:
+    STORAGES = {
+        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+        "staticfiles": {
+            "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"
+        },
+    }
+    MEDIA_URL = "media/"
+
 MEDIA_ROOT = BASE_DIR / "media"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
