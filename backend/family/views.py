@@ -31,6 +31,7 @@ from genealogy.services import (
     timeline_events,
 )
 from sharing.permissions import (
+    accessible_trees,
     can_edit,
     can_view,
     redeem_invite,
@@ -45,12 +46,7 @@ class TreeViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        from sharing.models import Membership
-
-        return (
-            Tree.objects.filter(owner=self.request.user)
-            | Tree.objects.filter(memberships__user=self.request.user)
-        ).distinct()
+        return accessible_trees(self.request.user)
 
     def perform_create(self, serializer):
         serializer.save(owner=self.request.user)
@@ -306,16 +302,7 @@ class PersonViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
-        return Person.objects.filter(tree__in=self._accessible_trees())
-
-    def _accessible_trees(self):
-        from sharing.models import Membership
-
-        user = self.request.user
-        return (
-            Tree.objects.filter(owner=user)
-            | Tree.objects.filter(memberships__user=user)
-        ).distinct()
+        return Person.objects.filter(tree__in=accessible_trees(self.request.user))
 
     def perform_create(self, serializer):
         # `tree` is read-only on the serializer, so it arrives in request data.
@@ -365,10 +352,7 @@ class RelationshipViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Relationship.objects.filter(
-            tree__in=(
-                Tree.objects.filter(owner=self.request.user)
-                | Tree.objects.filter(memberships__user=self.request.user)
-            ).distinct()
+            tree__in=accessible_trees(self.request.user)
         )
 
     def perform_create(self, serializer):
@@ -394,10 +378,7 @@ class MarriageViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return Marriage.objects.filter(
-            tree__in=(
-                Tree.objects.filter(owner=self.request.user)
-                | Tree.objects.filter(memberships__user=self.request.user)
-            ).distinct()
+            tree__in=accessible_trees(self.request.user)
         )
 
     def perform_create(self, serializer):
@@ -423,10 +404,7 @@ class LifeEventViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return LifeEvent.objects.filter(
-            person__tree__in=(
-                Tree.objects.filter(owner=self.request.user)
-                | Tree.objects.filter(memberships__user=self.request.user)
-            ).distinct()
+            person__tree__in=accessible_trees(self.request.user)
         )
 
     def perform_create(self, serializer):
@@ -452,10 +430,7 @@ class PhotoTagViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         return PhotoTag.objects.filter(
-            person__tree__in=(
-                Tree.objects.filter(owner=self.request.user)
-                | Tree.objects.filter(memberships__user=self.request.user)
-            ).distinct()
+            person__tree__in=accessible_trees(self.request.user)
         )
 
     def perform_create(self, serializer):

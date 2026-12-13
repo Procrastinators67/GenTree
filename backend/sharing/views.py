@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 from family.models import Tree
 from family.serializers import RegisterSerializer, UserSerializer
 from sharing.models import InviteLink, Membership, MembershipRole
-from sharing.permissions import can_edit, redeem_invite, require_view
+from sharing.permissions import can_edit, can_manage_tree, redeem_invite, require_view
 
 User = get_user_model()
 
@@ -118,7 +118,7 @@ class MembershipListView(APIView):
             return Response(
                 {"detail": "Tree not found."}, status=status.HTTP_404_NOT_FOUND
             )
-        if not can_edit(request.user, tree) or tree.owner_id != request.user.id:
+        if not can_manage_tree(request.user, tree):
             return Response(
                 {"detail": "Only the tree owner can manage members."},
                 status=status.HTTP_403_FORBIDDEN,
@@ -177,7 +177,7 @@ class MembershipListView(APIView):
             return Response(
                 {"detail": "Tree not found."}, status=status.HTTP_404_NOT_FOUND
             )
-        if not can_edit(request.user, tree) or tree.owner_id != request.user.id:
+        if not can_manage_tree(request.user, tree):
             return Response(
                 {"detail": "Only the tree owner can manage members."},
                 status=status.HTTP_403_FORBIDDEN,
@@ -233,7 +233,7 @@ class InviteListCreateView(APIView):
             return Response(
                 {"detail": "Tree not found."}, status=status.HTTP_404_NOT_FOUND
             )
-        if tree.owner_id != request.user.id:
+        if not can_manage_tree(request.user, tree):
             return Response(
                 {"detail": "Only the tree owner can create invites."},
                 status=status.HTTP_403_FORBIDDEN,

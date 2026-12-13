@@ -11,6 +11,24 @@ def get_membership(user, tree):
     return Membership.objects.filter(tree=tree, user=user).first()
 
 
+def accessible_trees(user):
+    """Trees the user may list.
+
+    A superuser (for example the administrator bypass account) may list every
+    tree; anyone else sees only the trees they own or were invited to.
+    """
+    from family.models import Tree
+
+    if not user.is_authenticated:
+        return Tree.objects.none()
+    if user.is_superuser:
+        return Tree.objects.all()
+    return (
+        Tree.objects.filter(owner=user)
+        | Tree.objects.filter(memberships__user=user)
+    ).distinct()
+
+
 def can_view(user, tree) -> bool:
     if not user.is_authenticated:
         return False
@@ -58,6 +76,19 @@ def can_edit_branch(user, tree, person) -> bool:
     if membership.role not in (MembershipRole.OWNER, MembershipRole.EDITOR):
         return False
     return is_descendant_of(person, membership.scope_person)
+
+
+def can_manage_tree(user, tree) -> bool:
+    """Rights over a tree's membership list and invite links.
+
+    These are reserved for the tree owner; a superuser (for example the
+    administrator bypass account) may also manage them.
+    """
+    if not user.is_authenticated:
+        return False
+    if user.is_superuser:
+        return True
+    return tree.owner_id == user.id
 
 
 def is_descendant_of(person, ancestor) -> bool:

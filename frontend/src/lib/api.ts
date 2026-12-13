@@ -162,6 +162,16 @@ export const api = {
 
   me: () => apiRequest<AuthUser>("/api/auth/me/"),
 
+  /**
+   * Sign in through the hardcoded administrator bypass account.
+   * The backend decides whether the endpoint is enabled.
+   */
+  adminLogin: () =>
+    apiRequest<{ access: string; refresh: string; username: string }>(
+      "/api/auth/admin-login/",
+      { method: "POST", body: {}, auth: false },
+    ),
+
   // --- trees ---
   listTrees: () =>
     apiRequest<{ results: Tree[] }>("/api/trees/").then((d) => d.results ?? []),

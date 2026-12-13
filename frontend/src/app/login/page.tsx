@@ -15,6 +15,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [adminBusy, setAdminBusy] = useState(false);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -35,6 +36,27 @@ export default function LoginPage() {
       );
     } finally {
       setBusy(false);
+    }
+  }
+
+  /** Sign in as the built-in administrator without entering credentials. */
+  async function handleAdminLogin() {
+    setAdminBusy(true);
+    setError(null);
+    try {
+      const tokens = await api.adminLogin();
+      setTokens(tokens.access, tokens.refresh);
+      const profile = await api.me();
+      setSession(tokens.access, profile);
+      router.push("/tree");
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Admin access is not available on this server.",
+      );
+    } finally {
+      setAdminBusy(false);
     }
   }
 
@@ -137,6 +159,23 @@ export default function LoginPage() {
                 : "Create account"}
           </button>
         </form>
+
+        <div className="mt-4 flex items-center gap-3">
+          <span className="h-px flex-1 bg-[#e3e5e9]" />
+          <span className="text-[11px] uppercase tracking-wide text-[#949aa6]">
+            or
+          </span>
+          <span className="h-px flex-1 bg-[#e3e5e9]" />
+        </div>
+
+        <button
+          type="button"
+          onClick={handleAdminLogin}
+          disabled={adminBusy}
+          className="mt-4 w-full rounded-lg border border-[#e3e5e9] bg-[#f7faf9] px-3 py-2.5 text-[13.5px] font-semibold text-[#4b5563] transition hover:border-[#349783] hover:text-[#2b7c6b] disabled:opacity-50"
+        >
+          {adminBusy ? "Please wait…" : "Admin access"}
+        </button>
 
         <p className="mt-5 text-center text-[11.5px] leading-relaxed text-[#949aa6]">
           GenTree keeps your family history private. Share only what you choose.

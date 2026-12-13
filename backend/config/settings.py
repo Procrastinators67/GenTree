@@ -143,6 +143,12 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
 
+# --- Administrator bypass login -------------------------------------------
+# The hardcoded administrator account can only sign in through
+# /api/auth/admin-login/ while this flag is on. It defaults to off so the
+# endpoint is unreachable unless it is explicitly enabled.
+ADMIN_BYPASS_ENABLED = os.environ.get("ADMIN_BYPASS_ENABLED", "0") == "1"
+
 CORS_ALLOWED_ORIGINS = os.environ.get(
     "DJANGO_CORS_ALLOWED_ORIGINS",
     "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8788",
