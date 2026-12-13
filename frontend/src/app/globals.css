@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+@theme {
+  /* GenTree palette */
+  --color-brand-50: #f0faf7;
+  --color-brand-100: #e5f5ef;
+  --color-brand-200: #c9ebe0;
+  --color-brand-300: #a3dbc9;
+  --color-brand-400: #6fc3ac;
+  --color-brand-500: #349783;
+  --color-brand-600: #2b7c6b;
+  --color-brand-700: #256357;
+  --color-brand-800: #214f47;
+  --color-brand-900: #1e423c;
+
+  --color-stone-100: #e3e5e9;
+  --color-stone-200: #d3d6dc;
+  --color-stone-300: #b9bec7;
+  --color-stone-400: #949aa6;
+  --color-stone-500: #6b7280;
+  --color-stone-600: #4b5563;
+  --color-stone-700: #374151;
+  --color-stone-800: #1f2937;
+  --color-stone-900: #111827;
+
+  --color-canvas: #ffffff;
+  --color-surface: #f7faf9;
+  --color-surface-muted: #e3e5e9;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    "Noto Sans Bengali", "Hind Siliguri", sans-serif;
+}
+
+:root {
+  --brand: #349783;
+  --brand-soft: #e5f5ef;
+  --muted: #e3e5e9;
+  --canvas: #ffffff;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  background-color: var(--canvas);
+  color: var(--stone-800);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* React Flow surface theming */
+.react-flow__attribution {
+  display: none;
+}
+
+.react-flow__handle {
+  width: 8px;
+  height: 8px;
+  background: var(--brand);
+  border: 2px solid #ffffff;
+}
+
+.react-flow__controls-button {
+  background: #ffffff;
+  border-bottom: 1px solid var(--muted);
+  fill: var(--stone-600);
+}
+
+.react-flow__controls-button:hover {
+  background: var(--brand-soft);
+}
+
+.react-flow__minimap {
+  border: 1px solid var(--muted);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+/* Custom scrollbars for panels */
+.panel-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.panel-scroll::-webkit-scrollbar-thumb {
+  background: var(--stone-200);
+  border-radius: 4px;
+}
+
+.panel-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@keyframes gentree-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+@keyframes gentree-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.75;
+    transform: scale(1.15);
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "name": "gentree-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GenTree - collaborative family tree web app",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint src",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test src/lib/*.test.ts",
+    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
+    "cf-typegen": "wrangler types --env-interface CloudflareEnv"
+  },
+  "dependencies": {
+    "@opennextjs/cloudflare": "^1.21.0",
+    "@xyflow/react": "^12.9.2",
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.552.0",
+    "motion": "^15.0.2",
+    "next": "15.5.29",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "tailwind-merge": "^3.3.1",
+    "zustand": "^5.0.8"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3.3.7",
+    "@tailwindcss/postcss": "^4.1.14",
+    "@types/node": "^22.10.2",
+    "@types/react": "^19.0.2",
+    "@types/react-dom": "^19.0.2",
+    "eslint": "^9.17.0",
+    "eslint-config-next": "15.5.29",
+    "postcss": "^8.5.6",
+    "tailwindcss": "^4.1.14",
+    "tsx": "^4.23.16",
+    "typescript": "^5.7.2",
+    "wrangler": "^4.45.0"
+  },
+  "allowScripts": {
+    "sharp@0.35.6": true,
+    "sharp@0.33.5": true,
+    "esbuild@0.28.2": true,
+    "workerd@1.20261208.1": true
+  }
+}
