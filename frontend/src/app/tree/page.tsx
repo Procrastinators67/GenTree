@@ -1,6 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CalendarHeart,
@@ -21,7 +22,7 @@ import { ProfilePanel } from "@/components/ProfilePanel";
 import { SearchPanel } from "@/components/SearchPanel";
 import { SharePanel } from "@/components/SharePanel";
 import { TreeCanvas } from "@/components/TreeCanvas";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, clearTokens } from "@/lib/api";
 import type {
   LayoutMode,
   Marriage,
@@ -40,6 +41,7 @@ const LAYOUTS: Array<{ id: LayoutMode; label: string; icon: typeof Network }> = 
 
 export default function TreePage() {
   const token = useAppStore((s) => s.token);
+  const router = useRouter();
   const user = useAppStore((s) => s.user);
   const trees = useAppStore((s) => s.trees);
   const activeTreeId = useAppStore((s) => s.activeTreeId);
@@ -182,9 +184,11 @@ export default function TreePage() {
 
   async function handleLogout() {
     logout();
+    clearTokens();
     setPeople([]);
     setRelationships([]);
     setMarriages([]);
+    router.push("/login");
   }
 
   if (!token) {

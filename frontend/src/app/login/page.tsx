@@ -2,13 +2,15 @@
 
 import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { api, ApiError, setTokens } from "@/lib/api";
+import { useEffect, useState } from "react";
+import { api, ApiError, clearTokens, setTokens } from "@/lib/api";
 import { useAppStore } from "@/store/useAppStore";
 
 export default function LoginPage() {
   const router = useRouter();
   const setSession = useAppStore((s) => s.setSession);
+  const logout = useAppStore((s) => s.logout);
+  const currentUser = useAppStore((s) => s.user);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
@@ -16,6 +18,15 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [adminBusy, setAdminBusy] = useState(false);
+
+  // Landing here while already signed in means the visitor wants to switch
+  // accounts. Drop the previous session so the new credentials are used.
+  useEffect(() => {
+    if (currentUser) {
+      logout();
+      clearTokens();
+    }
+  }, [currentUser, logout]);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
