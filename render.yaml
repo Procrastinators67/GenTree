@@ -1,27 +1,32 @@
 # Render blueprint for the GenTree Django API.
 #
 # Deploy from the Render dashboard: New -> Blueprint -> select this repo and
-# point the blueprint at `render.yaml`. Render then builds the Docker image in
-# `backend/` and creates the web service.
+# point the blueprint at `render.yaml`.
+#
+# The service runs on Render's native Python runtime rather than Docker. That
+# removes the whole class of port-binding problems that come from a container
+# having to agree with Render's proxy about which port to listen on: Render
+# assigns PORT and gunicorn binds to it directly.
 #
 # The Neon variables are intentionally left blank: fill them in the Render
 # dashboard from the Neon console (branch `production`).
 services:
   - type: web
     name: gentree-api
-    runtime: docker
-    dockerfilePath: ./backend/Dockerfile
-    dockerContext: ./backend
+    runtime: python
+    # The Django app lives in backend/, so Render builds and runs from there.
+    rootDir: backend
+    # Migrations and static collection run in the build step because
+    # `preDeployCommand` is only available on paid plans. The custom `migrate`
+    # command swaps to the direct Neon connection automatically.
+    buildCommand: pip install -r requirements.txt && python manage.py migrate --noinput && python manage.py collectstatic --noinput
+    startCommand: gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers ${WEB_CONCURRENCY:-2} --timeout 120 --access-logfile - --error-logfile -
     plan: free
     region: oregon
-    # Render assigns the service port through the PORT environment variable
-    # below, and the Dockerfile binds gunicorn to $PORT. A hardcoded 8000 in
-    # the Dockerfile made gunicorn bind a port Render's proxy was not
-    # listening on, so the health check failed and the deploy timed out.
+    # The health check must answer 2xx, so it points at the public /api/health/
+    # endpoint rather than /api/auth/me/ (which returns 401 without a token).
     healthCheckPath: /api/health/
     envVars:
-      - key: PORT
-        value: "8000"
       - key: PYTHON_VERSION
         value: "3.12.7"
       - key: DJANGO_SECRET_KEY
@@ -29,8 +34,7 @@ services:
       - key: DJANGO_DEBUG
         value: "0"
       - key: DJANGO_ALLOWED_HOSTS
-        # Render replaces this with your service hostname; the wildcard covers
-        # every *.onrender.com subdomain.
+        # The wildcard covers every *.onrender.com subdomain.
         value: ".onrender.com"
       - key: DJANGO_CSRF_TRUSTED_ORIGINS
         # The Cloudflare Worker origin. Update this to your deployed Worker URL.

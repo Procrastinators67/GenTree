@@ -58,8 +58,9 @@ for you.
 
 5. Click **Apply**.
 
-Render builds `backend/Dockerfile` with `backend/` as the build context, then
-starts gunicorn on the assigned port.
+Render runs the service on its native Python runtime. The build step installs
+the dependencies and applies migrations, then gunicorn starts on the port
+Render assigns via the `PORT` environment variable.
 
 ---
 
@@ -73,14 +74,16 @@ If you'd rather configure it by hand:
 
    | Setting | Value |
    | --- | --- |
-   | Runtime | Docker |
+   | Runtime | Python |
    | Root directory | `backend` |
-   | Dockerfile path | `./backend/Dockerfile` |
-   | Docker context | `./backend` |
-   | Health check path | `/api/auth/me/` |
+   | Build command | `pip install -r requirements.txt && python manage.py migrate --noinput && python manage.py collectstatic --noinput` |
+   | Start command | `gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers ${WEB_CONCURRENCY:-2} --timeout 120 --access-logfile - --error-logfile -` |
+   | Health check path | `/api/health/` |
 
-   > Setting the root directory to `backend` is what makes the relative
-   > `Dockerfile` path work.
+   > Setting the root directory to `backend` is what makes `requirements.txt`
+   > and `manage.py` resolve. The start command must bind to `$PORT` — Render
+   > forwards traffic to whatever that variable says, and a hardcoded port
+   > makes the health check fail until the deploy times out.
 
 3. **Environment variables:**
 
@@ -112,15 +115,16 @@ If you'd rather configure it by hand:
 
 ## Migrations
 
-`backend/Procfile` declares a `release` step:
+Migrations run as part of the build command, before the service goes live:
 
 ```
-release: python manage.py migrate --noinput
+pip install -r requirements.txt && python manage.py migrate --noinput && python manage.py collectstatic --noinput
 ```
 
-Render runs it on every deploy, after the new image is built and before the
-service goes live. Because the bundled `migrate` command swaps to the direct
-Neon connection on its own, nothing extra is needed.
+This is the build step rather than a separate release phase because
+Render's `preDeployCommand` hook is only available on paid plans. The bundled
+`migrate` command swaps to the direct Neon connection on its own, so nothing
+extra is needed.
 
 If you prefer to run migrations by hand instead:
 

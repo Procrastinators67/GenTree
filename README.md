@@ -111,8 +111,8 @@ cd frontend && npm run lint
 | Backend | Render | The repo ships a `render.yaml` blueprint — **New → Blueprint** in the Render dashboard. Full walkthrough in **[docs/RENDER.md](docs/RENDER.md)**. |
 | Database | Neon | Use the **pooled** connection string for `DATABASE_URL` and the **direct** one for `DATABASE_URL_UNPOOLED` (migrations). Set both in the Render dashboard — they are not filled in automatically. |
 
-The backend's `Procfile` runs `python manage.py migrate --noinput` as a release
-step on every deploy, so schema changes land automatically.
+The backend's build step runs `python manage.py migrate --noinput` before the
+service goes live, so schema changes land automatically on every deploy.
 
 Keep `ADMIN_BYPASS_ENABLED=0` in production — it enables a hardcoded
 administrator account that must stay unreachable.
