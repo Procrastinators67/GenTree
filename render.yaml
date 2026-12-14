@@ -14,8 +14,14 @@ services:
     dockerContext: ./backend
     plan: free
     region: oregon
+    # Docker services must listen on the port Render assigns. Declaring it
+    # explicitly stops Render from auto-detecting a port and restarting the
+    # deploy, which made the health check fail and the deploy time out.
+    port: 8000
     healthCheckPath: /api/auth/me/
     envVars:
+      - key: PORT
+        value: "8000"
       - key: PYTHON_VERSION
         value: "3.12.7"
       - key: DJANGO_SECRET_KEY

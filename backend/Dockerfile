@@ -18,6 +18,10 @@ COPY . .
 # environment variables, so STATIC_ROOT and the storage backend are not
 # configured yet and the command would either fail or write to the wrong place.
 
+# Render assigns the service port through the PORT environment variable. A
+# hardcoded 8000 makes gunicorn bind a port Render's proxy is not listening on,
+# so the health check never passes and the deploy times out. Falling back to
+# 8000 keeps `docker run` and local development working.
 EXPOSE 8000
 
-CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "2", "--timeout", "120"]
+CMD ["sh", "-c", "gunicorn config.wsgi:application --bind 0.0.0.0:${PORT:-8000} --workers ${WEB_CONCURRENCY:-2} --timeout 120"]
