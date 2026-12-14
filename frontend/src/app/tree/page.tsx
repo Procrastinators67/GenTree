@@ -85,7 +85,15 @@ export default function TreePage() {
     api
       .me()
       .then((profile) => useAppStore.getState().setSession(token, profile))
-      .catch(() => logout());
+      // A failed profile refresh is not proof the session is over. Only sign
+      // out when the token itself was rejected; a transient network error
+      // must not throw the user back to the login screen mid-session.
+      .catch((err) => {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          logout();
+          clearTokens();
+        }
+      });
     api
       .listTrees()
       .then((data) => {
@@ -95,7 +103,11 @@ export default function TreePage() {
         }
       })
       .catch(() => setError("Could not load your trees."));
-  }, [token, activeTreeId, setActiveTree, setTrees, logout]);
+    // `activeTreeId` is read only to decide whether to auto-select the first
+    // tree; including it would re-fetch the profile and the tree list on
+    // every selection change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, setActiveTree, setTrees, logout]);
 
   const loadGraph = useCallback(async () => {
     if (activeTreeId === null) return;

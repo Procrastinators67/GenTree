@@ -2,7 +2,7 @@
 
 import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, ApiError, clearTokens, setTokens } from "@/lib/api";
 import { useAppStore } from "@/store/useAppStore";
 
@@ -20,12 +20,18 @@ export default function LoginPage() {
 
   // Landing here while already signed in means the visitor wants to switch
   // accounts. Drop the previous session so the new credentials are used.
+  //
+  // This must only consider the session that existed when the page loaded.
+  // Deriving it from the reactive `currentUser` value would also fire right
+  // after a successful sign-in and wipe the token we just issued, bouncing
+  // the user back to the "please sign in" screen.
+  const initialUser = useRef(currentUser);
   useEffect(() => {
-    if (currentUser) {
+    if (initialUser.current) {
       logout();
       clearTokens();
     }
-  }, [currentUser, logout]);
+  }, [logout]);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
