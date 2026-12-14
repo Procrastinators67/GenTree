@@ -17,8 +17,25 @@ import type {
   TreeGraph,
 } from "./types";
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? "http://127.0.0.1:8000";
+/**
+ * Base URL of the Django API.
+ *
+ * `NEXT_PUBLIC_*` values are inlined into the client bundle at build time, so
+ * this must be set while building. If it is missing the browser would fall back
+ * to localhost and every request would fail with an opaque network error, so
+ * we throw a message that says what actually went wrong.
+ */
+const API_BASE = (() => {
+  const configured = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
+  if (configured) return configured;
+  if (typeof window !== "undefined") {
+    throw new Error(
+      "NEXT_PUBLIC_API_URL was not set at build time. " +
+        "Set it before building so the API URL is inlined into the client bundle.",
+    );
+  }
+  return "http://127.0.0.1:8000";
+})();
 
 const ACCESS_KEY = "gentree.access";
 const REFRESH_KEY = "gentree.refresh";
@@ -161,16 +178,6 @@ export const api = {
     }),
 
   me: () => apiRequest<AuthUser>("/api/auth/me/"),
-
-  /**
-   * Sign in through the hardcoded administrator bypass account.
-   * The backend decides whether the endpoint is enabled.
-   */
-  adminLogin: () =>
-    apiRequest<{ access: string; refresh: string; username: string }>(
-      "/api/auth/admin-login/",
-      { method: "POST", body: {}, auth: false },
-    ),
 
   // --- trees ---
   listTrees: () =>
