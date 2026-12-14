@@ -114,28 +114,38 @@ python manage.py seed_demo    # creates a 20-person family tree
 
 ## Deployment
 
-### Backend → Render (or any Python host)
+### Backend → Render
 
-`backend/Dockerfile` and `backend/Procfile` are ready. Set:
+See **[docs/RENDER.md](docs/RENDER.md)** for the full walkthrough.
 
-- `DATABASE_URL` → Neon pooled connection string
-- `DJANGO_SECRET_KEY` → a long random value
-- `DJANGO_ALLOWED_HOSTS` → your host domain
-- `DJANGO_CSRF_TRUSTED_ORIGINS` and `DJANGO_CORS_ALLOWED_ORIGINS` → your frontend origin
+The repo ships a `render.yaml` blueprint, so the shortest path is
+**New → Blueprint** in the Render dashboard, pointing at `render.yaml`. Fill in
+the six Neon values it asks for and Render handles the rest.
 
-Then run `python manage.py migrate` as a release step.
+`backend/Dockerfile` and `backend/Procfile` are ready for a manual setup too.
+The `Procfile` declares a `release` step that runs `python manage.py migrate
+--noinput` on every deploy, using the direct Neon connection automatically.
+
+Key environment variables:
+
+- `DATABASE_URL` → Neon **pooled** connection string (traffic)
+- `DATABASE_URL_UNPOOLED` → Neon **direct** connection string (migrations)
+- `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`, `AWS_REGION` → Neon Object Storage
+- `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `DJANGO_CSRF_TRUSTED_ORIGINS`, `DJANGO_CORS_ALLOWED_ORIGINS`
+- `ADMIN_BYPASS_ENABLED=0` → keep off in production
 
 ### Frontend → Cloudflare Workers
 
 ```bash
 cd frontend
 npx wrangler login
-npx wrangler secret put NEXT_PUBLIC_API_URL   # your backend URL
-npm run deploy
+npm run deploy:win      # on Windows; `npm run deploy` on Linux/macOS
 ```
 
-`wrangler.jsonc` is configured for the OpenNext adapter. Update
-`NEXT_PUBLIC_API_URL` in `wrangler.jsonc` `vars` for the public value.
+`NEXT_PUBLIC_API_URL` lives in `frontend/wrangler.jsonc` under `vars` — it is
+inlined into the client bundle at build time, so changing it needs a rebuild.
+
+`wrangler.jsonc` is configured for the OpenNext adapter.
 
 ### Database → Neon
 
