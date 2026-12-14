@@ -23,6 +23,7 @@ from sharing.views import (
     MeView,
     MembershipListView,
     RegisterView,
+    health,
 )
 
 router = DefaultRouter()
@@ -35,6 +36,7 @@ router.register("photo-tags", PhotoTagViewSet, basename="photo-tag")
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    path("api/health/", health, name="health"),
     path("api/auth/register/", RegisterView.as_view(), name="register"),
     path("api/auth/me/", MeView.as_view(), name="me"),
     path("api/auth/token/", TokenObtainPairView.as_view(), name="token"),

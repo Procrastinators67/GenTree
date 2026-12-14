@@ -18,7 +18,7 @@ services:
     # below, and the Dockerfile binds gunicorn to $PORT. A hardcoded 8000 in
     # the Dockerfile made gunicorn bind a port Render's proxy was not
     # listening on, so the health check failed and the deploy timed out.
-    healthCheckPath: /api/auth/me/
+    healthCheckPath: /api/health/
     envVars:
       - key: PORT
         value: "8000"

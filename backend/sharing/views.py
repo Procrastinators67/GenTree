@@ -14,6 +14,19 @@ from sharing.permissions import can_edit, can_manage_tree, redeem_invite, requir
 User = get_user_model()
 
 
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def health(request):
+    """Liveness probe for the hosting platform.
+
+    Render treats only a 2xx/3xx response as healthy, so the authenticated
+    ``/api/auth/me/`` endpoint (which answers 401 without a token) cannot be
+    used as the health check path. This endpoint is public and cheap: it
+    touches neither the database nor object storage.
+    """
+    return Response({"status": "ok"})
+
+
 class RegisterView(APIView):
     permission_classes = [AllowAny]
 
