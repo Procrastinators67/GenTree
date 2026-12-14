@@ -14,7 +14,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-RUN python manage.py collectstatic --noinput || true
+# collectstatic runs as a Render release step, not here: the build stage has no
+# environment variables, so STATIC_ROOT and the storage backend are not
+# configured yet and the command would either fail or write to the wrong place.
 
 EXPOSE 8000
 
