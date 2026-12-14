@@ -92,8 +92,8 @@ If you'd rather configure it by hand:
    DJANGO_SECRET_KEY=<long random string>
    DJANGO_DEBUG=0
    DJANGO_ALLOWED_HOSTS=.onrender.com
-   DJANGO_CSRF_TRUSTED_ORIGINS=https://gentree.bd-band-music.workers.dev
-   DJANGO_CORS_ALLOWED_ORIGINS=https://gentree.bd-band-music.workers.dev
+   DJANGO_CSRF_TRUSTED_ORIGINS=https://gentree.gen-tree.workers.dev
+   DJANGO_CORS_ALLOWED_ORIGINS=https://gentree.gen-tree.workers.dev
    DATABASE_URL=<neon pooled>
    DATABASE_URL_UNPOOLED=<neon direct>
    AWS_ACCESS_KEY_ID=<neon>
@@ -109,18 +109,16 @@ If you'd rather configure it by hand:
    python -c "import secrets; print(secrets.token_urlsafe(64))"
    ```
 
-   > **About the `bd-band-music` in the Worker URL.** A Cloudflare account gets
-   > exactly one `workers.dev` subdomain, and yours is `bd-band-music`. The
-   > GenTree frontend therefore lives at
-   > `https://gentree.bd-band-music.workers.dev` — `gentree` is the *script*
-   > name and `bd-band-music` is the *account* subdomain. It is not a separate
-   > project, and it does not mean the Worker serves the music app. The only
-   > two scripts on this account are `gentree` and `bd-band-music-api`.
+   > **Where the Worker lives.** GenTree is served from its own Cloudflare
+   > account, whose workers.dev subdomain is `gen-tree`:
+   > `https://gentree.gen-tree.workers.dev`. Here `gentree` is the *script*
+   > name and `gen-tree` is the *account* subdomain, so the two parts happen
+   > to read the same.
    >
-   > `https://gentree.gen-tree.workers.dev` is **not** yours: there is no
-   > `gen-tree` script on this account, and that subdomain belongs to a
-   > different Cloudflare account. It serves a stale build. Use the
-   > `bd-band-music` hostname everywhere.
+   > GenTree does not share an account with the music project.
+   > `bd-band-music.pages.dev` (a Pages project) and the `bd-band-music-api`
+   > Worker live on a different account and are unrelated to this
+   > deployment — leave that account's workers.dev subdomain alone.
 
 4. **Create the service.**
 
@@ -187,7 +185,7 @@ curl -i https://gentree-api.onrender.com/api/auth/me/
 
 # 2. CORS allows your Worker origin
 curl -i -X OPTIONS https://gentree-api.onrender.com/api/auth/token/ \
-  -H "Origin: https://gentree.bd-band-music.workers.dev" \
+  -H "Origin: https://gentree.gen-tree.workers.dev" \
   -H "Access-Control-Request-Method: POST"
 ```
 
