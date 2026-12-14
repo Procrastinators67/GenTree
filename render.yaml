@@ -14,10 +14,10 @@ services:
     dockerContext: ./backend
     plan: free
     region: oregon
-    # Docker services must listen on the port Render assigns. Declaring it
-    # explicitly stops Render from auto-detecting a port and restarting the
-    # deploy, which made the health check fail and the deploy time out.
-    port: 8000
+    # Render assigns the service port through the PORT environment variable
+    # below, and the Dockerfile binds gunicorn to $PORT. A hardcoded 8000 in
+    # the Dockerfile made gunicorn bind a port Render's proxy was not
+    # listening on, so the health check failed and the deploy timed out.
     healthCheckPath: /api/auth/me/
     envVars:
       - key: PORT
