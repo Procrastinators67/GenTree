@@ -6,6 +6,7 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
+from accounts.views import UserDeleteViewSet
 from family.views import (
     LifeEventViewSet,
     MarriageViewSet,
@@ -32,6 +33,7 @@ router.register("relationships", RelationshipViewSet, basename="relationship")
 router.register("marriages", MarriageViewSet, basename="marriage")
 router.register("events", LifeEventViewSet, basename="event")
 router.register("photo-tags", PhotoTagViewSet, basename="photo-tag")
+router.register("users", UserDeleteViewSet, basename="user")
 
 urlpatterns = [
     path("admin/", admin.site.urls),
