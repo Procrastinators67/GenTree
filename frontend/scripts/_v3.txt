@@ -1,0 +1,37 @@
+﻿
+== signing in ==
+  PASS  sign in succeeds
+
+== opening the tree ==
+  PASS  the tree renders person cards
+  PASS  every card shows a name
+  PASS  the connectors are drawn
+  PASS  the connectors are drawn
+  PASS  every connector is a straight horizontal or vertical run
+  PASS  no two connectors cross
+  PASS  no two cards overlap
+  PASS  every card is inside the canvas
+  PASS  every card has all four handles
+  PASS  the top handle is on the top edge
+  PASS  the bottom handle is on the bottom edge
+  PASS  the left handle is on the left edge
+  PASS  the right handle is on the right edge
+  PASS  the page has no console errors
+  PASS  the marriage lines are drawn
+  PASS  the family connectors are drawn
+  PASS  the bus does not run along the top edge of a card
+  PASS  the connectors reach the top of the cards
+  PASS  the tree has separate generation rows
+  PASS  partners sit next to each other
+  PASS  the fan view renders the people
+  PASS  the timeline view renders the people
+  PASS  clicking a card opens a panel
+  PASS  the add person form opens
+  PASS  the tree still renders
+  PASS  the connectors are still orthogonal
+  PASS  the cards are not clipped by the viewport
+  PASS  the page still has no console errors
+
+saved scripts/_browser-tree.png
+
+passed: 29, failed: 0

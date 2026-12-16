@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, clearTokens, setTokens } from "@/lib/api";
 import { useAppStore } from "@/store/useAppStore";
+import { BrandMark, BrandWordmark } from "@/components/BrandLogo";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -68,12 +69,12 @@ export default function LoginPage() {
         className="w-full max-w-[380px] rounded-2xl border border-[#e3e5e9] bg-white p-7 shadow-sm"
       >
         <div className="mb-6 flex items-center gap-2.5">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#349783] text-[19px] font-bold text-white">
-            G
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white ring-1 ring-[#e3e5e9]">
+            <BrandMark size={30} />
           </div>
           <div>
-            <h1 className="text-[19px] font-bold leading-tight text-[#1f2937]">
-              GenTree
+            <h1>
+              <BrandWordmark height={22} />
             </h1>
             <p className="text-[12.5px] text-[#6b7280]">
               Map your family, together.

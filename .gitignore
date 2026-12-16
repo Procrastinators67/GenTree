@@ -3,3 +3,9 @@ node_modules/
 .env
 .env.local
 tmp_*.py
+
+# Local probe artefacts and auth tokens
+frontend/.auth.json
+frontend/.auth-token.txt
+frontend/scripts/_*.png
+frontend/scripts/_*.svg

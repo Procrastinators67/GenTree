@@ -15,7 +15,8 @@ interface AppState {
   // --- trees ---
   trees: Tree[];
   activeTreeId: number | null;
-  setTrees: (trees: Tree[]) => void;
+  /** Accepts a list or an updater, so a new tree can be appended. */
+  setTrees: (trees: Tree[] | ((current: Tree[]) => Tree[])) => void;
   setActiveTree: (id: number | null) => void;
 
   // --- graph ---
@@ -53,7 +54,10 @@ export const useAppStore = create<AppState>()(
 
       trees: [],
       activeTreeId: null,
-      setTrees: (trees) => set({ trees }),
+      setTrees: (trees) =>
+        set((state) => ({
+          trees: typeof trees === "function" ? trees(state.trees) : trees,
+        })),
       setActiveTree: (id) => set({ activeTreeId: id }),
 
       people: [],

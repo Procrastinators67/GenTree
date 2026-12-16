@@ -1,17 +1,38 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { X, Plus, Heart, Trash2, ChevronDown } from "lucide-react";
 
 import { api, ApiError } from "@/lib/api";
-import type { LifeEvent, Person } from "@/lib/types";
+import {
+  CHILD_OPTIONS,
+  describePerson,
+  partnerCandidates,
+  partnersOf,
+  UNKNOWN_FATHER_NAME,
+  UNKNOWN_MOTHER_NAME,
+  type ChildOption,
+} from "@/lib/add-relative";
+import {
+  dateToPartial,
+  partialToPayload,
+  precisionFor,
+  toApiFields,
+} from "@/lib/partial-date";
+import type { LifeEvent, Marriage, Person } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+import { PartialDateInput } from "@/components/PartialDateInput";
 
 interface ProfilePanelProps {
   person: Person;
   treeId: number;
   canEdit: boolean;
+  /** Everybody in the tree, so an existing member can be picked. */
+  people?: Person[];
+  /** The unions of the tree, so the partners can be found. */
+  marriages?: Marriage[];
   onClose: () => void;
   onChanged: () => void;
   onFocus: (id: number) => void;
@@ -23,13 +44,18 @@ const RELATION_LABELS: Record<Relation, string> = {
   parent: "Add Parent",
   child: "Add Child",
   sibling: "Add Sibling",
-  spouse: "Add Spouse",
+  spouse: "Add Partner",
 };
+
+/** How the new relative is brought into the tree. */
+type RelativeMode = "new" | "existing";
 
 export function ProfilePanel({
   person,
   treeId,
   canEdit,
+  people,
+  marriages,
   onClose,
   onChanged,
   onFocus,
@@ -39,16 +65,52 @@ export function ProfilePanel({
   const [error, setError] = useState<string | null>(null);
   const [addingRelation, setAddingRelation] = useState<Relation | null>(null);
   const [relativeName, setRelativeName] = useState("");
+  /** Whether the relative is somebody new or somebody already in the tree. */
+  const [relativeMode, setRelativeMode] = useState<RelativeMode>("new");
+  /** The person already in the tree that was picked. */
+  const [existingRelativeId, setExistingRelativeId] = useState<number | null>(null);
+  /** The way the child is added, when a child is being added. */
+  const [childOption, setChildOption] = useState<ChildOption | null>(null);
+  /** The other parent of the child, when one is picked. */
+  const [otherParentId, setOtherParentId] = useState<number | null>(null);
+  /** The message shown when a relative was linked to somebody already there. */
+  const [mergeNotice, setMergeNotice] = useState<string | null>(null);
   const [events, setEvents] = useState<LifeEvent[]>([]);
   const [showEvents, setShowEvents] = useState(false);
+
+  /** The partners of this person, in the order they were recorded. */
+  const partnerIds = useMemo(
+    () => partnersOf(person.id, marriages ?? []),
+    [person.id, marriages],
+  );
+
+  /** Everybody in the tree who could be picked as a relative. */
+  const existingCandidates = useMemo(
+    () => partnerCandidates(person, people ?? [], marriages ?? []),
+    [person, people, marriages],
+  );
+
+  /** Everybody in the tree who could be the other parent of a child. */
+  const otherParentCandidates = useMemo(
+    () => existingCandidates,
+    [existingCandidates],
+  );
 
   const [form, setForm] = useState({
     full_name: person.full_name,
     nickname: person.nickname,
     gender: person.gender,
-    birth_year: person.birth_year?.toString() ?? "",
+    birth: dateToPartial(
+      person.birth_date,
+      person.birth_year,
+      person.birth_precision,
+    ),
     birth_precision: person.birth_precision,
-    death_year: person.death_year?.toString() ?? "",
+    death: dateToPartial(
+      person.death_date,
+      person.death_year,
+      person.death_precision,
+    ),
     death_precision: person.death_precision,
     birthplace: person.birthplace,
     residence: person.residence,
@@ -60,9 +122,17 @@ export function ProfilePanel({
       full_name: person.full_name,
       nickname: person.nickname,
       gender: person.gender,
-      birth_year: person.birth_year?.toString() ?? "",
+      birth: dateToPartial(
+        person.birth_date,
+        person.birth_year,
+        person.birth_precision,
+      ),
       birth_precision: person.birth_precision,
-      death_year: person.death_year?.toString() ?? "",
+      death: dateToPartial(
+        person.death_date,
+        person.death_year,
+        person.death_precision,
+      ),
       death_precision: person.death_precision,
       birthplace: person.birthplace,
       residence: person.residence,
@@ -95,10 +165,10 @@ export function ProfilePanel({
         full_name: form.full_name,
         nickname: form.nickname,
         gender: form.gender,
-        birth_year: form.birth_year ? Number(form.birth_year) : null,
-        birth_precision: form.birth_precision,
-        death_year: form.death_year ? Number(form.death_year) : null,
-        death_precision: form.death_precision,
+        ...toApiFields("birth", partialToPayload(form.birth)),
+        birth_precision: precisionFor(form.birth, form.birth_precision),
+        ...toApiFields("death", partialToPayload(form.death)),
+        death_precision: precisionFor(form.death, form.death_precision),
         birthplace: form.birthplace,
         residence: form.residence,
         bio: form.bio,
@@ -114,24 +184,160 @@ export function ProfilePanel({
     }
   }
 
+  /**
+   * Adds the relative the user has picked.
+   *
+   * Each relation is added in its own way:
+   *
+   *  - a parent is added as a pair, a father and a mother who are married
+   *    to each other, so the family is drawn with one bus;
+   *  - a partner is either somebody who is already in the tree or a new
+   *    person;
+   *  - a child is added with the couple it belongs to;
+   *  - a sibling is a new person, or somebody already in the tree.
+   */
   async function handleAddRelative() {
-    if (!addingRelation || !relativeName.trim()) return;
+    if (!addingRelation) return;
     setSaving(true);
     setError(null);
+    setMergeNotice(null);
     try {
-      await api.addRelative(treeId, {
-        relation: addingRelation,
-        anchor_id: person.id,
-        new_person: { full_name: relativeName.trim() },
-      });
+      const response = await buildRelativeRequest();
+      if (!response) {
+        setSaving(false);
+        return;
+      }
+
+      const result = await api.addRelative(treeId, response);
       setRelativeName("");
       setAddingRelation(null);
+      setRelativeMode("new");
+      setExistingRelativeId(null);
+      setChildOption(null);
+      setOtherParentId(null);
+
+      // A person who was already in the tree is linked rather than copied,
+      // and the user is told about it.
+      if (result.merged) {
+        setMergeNotice(result.message || "Linked to an existing person.");
+      }
+
       onChanged();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not add relative.");
     } finally {
       setSaving(false);
     }
+  }
+
+  /**
+   * The request that adds the relative.
+   *
+   * Returns `null` when the user has not filled in enough to go on.
+   */
+  function buildRelativeRequest(): Parameters<typeof api.addRelative>[1] | null {
+    if (!addingRelation) return null;
+
+    const anchorId = person.id;
+
+    if (addingRelation === "parent") {
+      // The two parents are added at once. The names are placeholders that
+      // the user fills in later, so the tree shows where the parents go.
+      return {
+        relation: "parent",
+        anchor_id: anchorId,
+        parents: [
+          { full_name: UNKNOWN_FATHER_NAME, gender: "M" },
+          { full_name: UNKNOWN_MOTHER_NAME, gender: "F" },
+        ],
+      };
+    }
+
+    if (addingRelation === "spouse") {
+      if (relativeMode === "existing") {
+        if (existingRelativeId === null) return null;
+        return {
+          relation: "spouse",
+          anchor_id: anchorId,
+          relative_id: existingRelativeId,
+        };
+      }
+      if (!relativeName.trim()) return null;
+      return {
+        relation: "spouse",
+        anchor_id: anchorId,
+        new_person: { full_name: relativeName.trim() },
+      };
+    }
+
+    if (addingRelation === "child") {
+      if (!relativeName.trim()) return null;
+
+      // The child is linked to the couple it belongs to, so the family bus
+      // is drawn from the right parents.
+      const option = childOption ?? "with_partner";
+      const partnerIds = partnersOf(anchorId, marriages ?? []);
+
+      if (option === "with_partner") {
+        // The child belongs to this person and their partner.
+        const partnerId = partnerIds[0];
+        if (partnerId === undefined) return null;
+        return {
+          relation: "child",
+          anchor_id: anchorId,
+          new_person: { full_name: relativeName.trim() },
+          shared_parent_id: partnerId,
+        };
+      }
+
+      if (option === "on_own") {
+        // The child belongs to this person alone.
+        return {
+          relation: "child",
+          anchor_id: anchorId,
+          new_person: { full_name: relativeName.trim() },
+        };
+      }
+
+      if (option === "with_other") {
+        // The child belongs to this person and somebody else who is picked.
+        if (otherParentId === null) return null;
+        return {
+          relation: "child",
+          anchor_id: anchorId,
+          new_person: { full_name: relativeName.trim() },
+          shared_parent_id: otherParentId,
+        };
+      }
+
+      // The other parent is not known yet, so a placeholder is added for
+      // them and the child hangs from that couple.
+      return {
+        relation: "child",
+        anchor_id: anchorId,
+        new_person: { full_name: relativeName.trim() },
+        new_parents: [
+          { full_name: UNKNOWN_FATHER_NAME, gender: "M" },
+          { full_name: UNKNOWN_MOTHER_NAME, gender: "F" },
+        ],
+      };
+    }
+
+    // A sibling.
+    if (relativeMode === "existing") {
+      if (existingRelativeId === null) return null;
+      return {
+        relation: "sibling",
+        anchor_id: anchorId,
+        relative_id: existingRelativeId,
+      };
+    }
+    if (!relativeName.trim()) return null;
+    return {
+      relation: "sibling",
+      anchor_id: anchorId,
+      new_person: { full_name: relativeName.trim() },
+    };
   }
 
   async function handleDelete() {
@@ -229,19 +435,36 @@ export function ProfilePanel({
                   <option value="U">Unknown</option>
                 </select>
               </label>
+            </div>
 
+            <div className="grid grid-cols-2 gap-2">
+              <PartialDateInput
+                label="Birth"
+                value={form.birth}
+                onChange={(birth) => setForm({ ...form, birth })}
+                hint="Year only is fine."
+              />
+
+              <PartialDateInput
+                label="Death"
+                value={form.death}
+                onChange={(death) => setForm({ ...form, death })}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
               <label className="block">
                 <span className="text-[12px] font-medium text-[#4b5563]">
                   Birth precision
                 </span>
                 <select
                   value={form.birth_precision}
+                  disabled={Boolean(form.birth.month)}
                   onChange={(e) =>
                     setForm({ ...form, birth_precision: e.target.value as never })
                   }
-                  className="mt-1 w-full rounded-lg border border-[#e3e5e9] bg-white px-2 py-2 text-[13px] outline-none focus:border-[#349783]"
+                  className="mt-1 w-full rounded-lg border border-[#e3e5e9] bg-white px-2 py-2 text-[13px] outline-none focus:border-[#349783] disabled:cursor-not-allowed disabled:bg-[#f7faf9] disabled:text-[#b9bec7]"
                 >
-                  <option value="exact">Exact</option>
                   <option value="year">Year</option>
                   <option value="about">About (c.)</option>
                   <option value="before">Before</option>
@@ -250,29 +473,26 @@ export function ProfilePanel({
                   <option value="unknown">Unknown</option>
                 </select>
               </label>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <label className="block">
-                <span className="text-[12px] font-medium text-[#4b5563]">Birth year</span>
-                <input
-                  type="number"
-                  value={form.birth_year}
-                  onChange={(e) => setForm({ ...form, birth_year: e.target.value })}
-                  placeholder="e.g. 1945"
-                  className="mt-1 w-full rounded-lg border border-[#e3e5e9] px-3 py-2 text-[13px] outline-none focus:border-[#349783]"
-                />
-              </label>
 
               <label className="block">
-                <span className="text-[12px] font-medium text-[#4b5563]">Death year</span>
-                <input
-                  type="number"
-                  value={form.death_year}
-                  onChange={(e) => setForm({ ...form, death_year: e.target.value })}
-                  placeholder="e.g. 2010"
-                  className="mt-1 w-full rounded-lg border border-[#e3e5e9] px-3 py-2 text-[13px] outline-none focus:border-[#349783]"
-                />
+                <span className="text-[12px] font-medium text-[#4b5563]">
+                  Death precision
+                </span>
+                <select
+                  value={form.death_precision}
+                  disabled={Boolean(form.death.month)}
+                  onChange={(e) =>
+                    setForm({ ...form, death_precision: e.target.value as never })
+                  }
+                  className="mt-1 w-full rounded-lg border border-[#e3e5e9] bg-white px-2 py-2 text-[13px] outline-none focus:border-[#349783] disabled:cursor-not-allowed disabled:bg-[#f7faf9] disabled:text-[#b9bec7]"
+                >
+                  <option value="year">Year</option>
+                  <option value="about">About (c.)</option>
+                  <option value="before">Before</option>
+                  <option value="after">After</option>
+                  <option value="decade">Decade</option>
+                  <option value="unknown">Unknown</option>
+                </select>
               </label>
             </div>
 
@@ -369,6 +589,11 @@ export function ProfilePanel({
                           addingRelation === relation ? null : relation,
                         );
                         setRelativeName("");
+                        setRelativeMode("new");
+                        setExistingRelativeId(null);
+                        setChildOption(null);
+                        setOtherParentId(null);
+                        setMergeNotice(null);
                       }}
                       className={cn(
                         "rounded-lg border px-2.5 py-2 text-[12px] font-medium transition",
@@ -390,32 +615,219 @@ export function ProfilePanel({
                       exit={{ height: 0, opacity: 0 }}
                       className="overflow-hidden"
                     >
-                      <div className="mt-2.5 flex gap-2">
-                        <input
-                          autoFocus
-                          value={relativeName}
-                          onChange={(e) => setRelativeName(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") handleAddRelative();
-                          }}
-                          placeholder="Full name of the relative"
-                          className="flex-1 rounded-lg border border-[#e3e5e9] px-2.5 py-1.5 text-[12.5px] outline-none focus:border-[#349783]"
-                        />
-                        <button
-                          onClick={handleAddRelative}
-                          disabled={saving || !relativeName.trim()}
-                          className="rounded-lg bg-[#349783] px-3 py-1.5 text-[12.5px] font-semibold text-white transition hover:bg-[#2b7c6b] disabled:opacity-40"
-                        >
-                          Add
-                        </button>
-                      </div>
-                      <p className="mt-1.5 text-[11px] text-[#6b7280]">
-                        Creates the person and links them without disturbing the
-                        layout.
-                      </p>
+                      {addingRelation === "parent" ? (
+                        /* A parent is added as a pair: a father and a mother
+                           who are married to each other, so the family is
+                           drawn with one bus and both parents are shown. */
+                        <div className="mt-2.5">
+                          <p className="text-[11.5px] leading-relaxed text-[#6b7280]">
+                            Adds a father and a mother as the parents of{" "}
+                            {person.full_name}. Their names are placeholders
+                            that you can change by clicking their card and
+                            choosing Edit.
+                          </p>
+                          <button
+                            onClick={handleAddRelative}
+                            disabled={saving}
+                            className="mt-2 w-full rounded-lg bg-[#349783] px-3 py-1.5 text-[12.5px] font-semibold text-white transition hover:bg-[#2b7c6b] disabled:opacity-40"
+                          >
+                            {saving ? "Adding…" : "Add both parents"}
+                          </button>
+                        </div>
+                      ) : addingRelation === "child" ? (
+                        /* A child is added with the couple it belongs to, so
+                           the family bus is drawn from the right parents. */
+                        <div className="mt-2.5">
+                          <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-[#949aa6]">
+                            Whose child?
+                          </p>
+                          <div className="flex flex-col gap-1.5">
+                            {CHILD_OPTIONS.map((option) => {
+                              const needsPartner =
+                                option.id === "with_partner" &&
+                                partnerIds.length === 0;
+                              const needsOther =
+                                option.id === "with_other" &&
+                                otherParentCandidates.length === 0;
+                              return (
+                                <button
+                                  key={option.id}
+                                  onClick={() => setChildOption(option.id)}
+                                  disabled={needsPartner || needsOther}
+                                  className={cn(
+                                    "rounded-lg border px-2.5 py-1.5 text-left transition disabled:opacity-40",
+                                    childOption === option.id
+                                      ? "border-[#349783] bg-[#e5f5ef]"
+                                      : "border-[#e3e5e9] hover:bg-[#f7faf9]",
+                                  )}
+                                >
+                                  <span className="block text-[12px] font-medium text-[#1f2937]">
+                                    {option.label}
+                                  </span>
+                                  <span className="block text-[10.5px] text-[#6b7280]">
+                                    {needsPartner
+                                      ? "This person has no partner yet."
+                                      : needsOther
+                                        ? "There is nobody else to pick."
+                                        : option.hint}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {childOption === "with_other" && (
+                            <select
+                              value={otherParentId ?? ""}
+                              onChange={(e) =>
+                                setOtherParentId(
+                                  e.target.value === ""
+                                    ? null
+                                    : Number(e.target.value),
+                                )
+                              }
+                              className="mt-2 w-full rounded-lg border border-[#e3e5e9] bg-white px-2.5 py-1.5 text-[12.5px] outline-none focus:border-[#349783]"
+                            >
+                              <option value="">Pick the other parent…</option>
+                              {otherParentCandidates.map((candidate) => (
+                                <option key={candidate.id} value={candidate.id}>
+                                  {describePerson(candidate)}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+
+                          <div className="mt-2 flex gap-2">
+                            <input
+                              autoFocus
+                              value={relativeName}
+                              onChange={(e) => setRelativeName(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") handleAddRelative();
+                              }}
+                              placeholder="Full name of the child"
+                              className="flex-1 rounded-lg border border-[#e3e5e9] px-2.5 py-1.5 text-[12.5px] outline-none focus:border-[#349783]"
+                            />
+                            <button
+                              onClick={handleAddRelative}
+                              disabled={saving || !relativeName.trim()}
+                              className="rounded-lg bg-[#349783] px-3 py-1.5 text-[12.5px] font-semibold text-white transition hover:bg-[#2b7c6b] disabled:opacity-40"
+                            >
+                              Add
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        /* A partner or a sibling is either somebody who is
+                           already in the tree, or a new person. */
+                        <div className="mt-2.5">
+                          <div className="flex gap-1.5">
+                            <button
+                              onClick={() => {
+                                setRelativeMode("new");
+                                setExistingRelativeId(null);
+                              }}
+                              className={cn(
+                                "flex-1 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition",
+                                relativeMode === "new"
+                                  ? "border-[#349783] bg-[#e5f5ef] text-[#256357]"
+                                  : "border-[#e3e5e9] text-[#4b5563] hover:bg-[#f7faf9]",
+                              )}
+                            >
+                              {addingRelation === "spouse"
+                                ? "New partner"
+                                : "New sibling"}
+                            </button>
+                            <button
+                              onClick={() => {
+                                setRelativeMode("existing");
+                                setRelativeName("");
+                              }}
+                              className={cn(
+                                "flex-1 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium transition",
+                                relativeMode === "existing"
+                                  ? "border-[#349783] bg-[#e5f5ef] text-[#256357]"
+                                  : "border-[#e3e5e9] text-[#4b5563] hover:bg-[#f7faf9]",
+                              )}
+                            >
+                              Existing member
+                            </button>
+                          </div>
+
+                          {relativeMode === "existing" ? (
+                            existingCandidates.length === 0 ? (
+                              <p className="mt-2 text-[11.5px] text-[#6b7280]">
+                                There is nobody else in the tree to pick.
+                              </p>
+                            ) : (
+                              <select
+                                autoFocus
+                                value={existingRelativeId ?? ""}
+                                onChange={(e) =>
+                                  setExistingRelativeId(
+                                    e.target.value === ""
+                                      ? null
+                                      : Number(e.target.value),
+                                  )
+                                }
+                                className="mt-2 w-full rounded-lg border border-[#e3e5e9] bg-white px-2.5 py-1.5 text-[12.5px] outline-none focus:border-[#349783]"
+                              >
+                                <option value="">Pick a person…</option>
+                                {existingCandidates.map((candidate) => (
+                                  <option
+                                    key={candidate.id}
+                                    value={candidate.id}
+                                  >
+                                    {describePerson(candidate)}
+                                  </option>
+                                ))}
+                              </select>
+                            )
+                          ) : (
+                            <div className="mt-2 flex gap-2">
+                              <input
+                                autoFocus
+                                value={relativeName}
+                                onChange={(e) =>
+                                  setRelativeName(e.target.value)
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") handleAddRelative();
+                                }}
+                                placeholder="Full name of the relative"
+                                className="flex-1 rounded-lg border border-[#e3e5e9] px-2.5 py-1.5 text-[12.5px] outline-none focus:border-[#349783]"
+                              />
+                              <button
+                                onClick={handleAddRelative}
+                                disabled={saving || !relativeName.trim()}
+                                className="rounded-lg bg-[#349783] px-3 py-1.5 text-[12.5px] font-semibold text-white transition hover:bg-[#2b7c6b] disabled:opacity-40"
+                              >
+                                Add
+                              </button>
+                            </div>
+                          )}
+
+                          {relativeMode === "existing" &&
+                            existingCandidates.length > 0 && (
+                              <button
+                                onClick={handleAddRelative}
+                                disabled={saving || existingRelativeId === null}
+                                className="mt-2 w-full rounded-lg bg-[#349783] px-3 py-1.5 text-[12.5px] font-semibold text-white transition hover:bg-[#2b7c6b] disabled:opacity-40"
+                              >
+                                {saving ? "Linking…" : "Link this person"}
+                              </button>
+                            )}
+                        </div>
+                      )}
                     </motion.div>
                   )}
                 </AnimatePresence>
+
+                {mergeNotice && (
+                  <p className="mt-2 rounded-lg border border-[#a3dbc9] bg-[#e5f5ef] px-2.5 py-1.5 text-[11.5px] text-[#256357]">
+                    {mergeNotice}
+                  </p>
+                )}
               </div>
             )}
 

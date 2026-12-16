@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { api, ApiError } from "@/lib/api";
+import { BrandMark } from "@/components/BrandLogo";
 import { useAppStore } from "@/store/useAppStore";
 
 export default function InvitePage() {
@@ -64,8 +65,8 @@ export default function InvitePage() {
         animate={{ opacity: 1, y: 0 }}
         className="w-full max-w-[400px] rounded-2xl border border-[#e3e5e9] bg-white p-7 text-center shadow-sm"
       >
-        <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-[#e5f5ef] text-[20px] font-bold text-[#349783]">
-          G
+        <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-white ring-1 ring-[#e3e5e9]">
+          <BrandMark size={32} />
         </div>
 
         {status === "loading" && (

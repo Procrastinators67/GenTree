@@ -100,7 +100,6 @@ If you'd rather configure it by hand:
    AWS_SECRET_ACCESS_KEY=<neon>
    AWS_ENDPOINT_URL_S3=<neon>
    AWS_REGION=us-east-2
-   ADMIN_BYPASS_ENABLED=0
    ```
 
    `DJANGO_SECRET_KEY` is generated for you if you use the blueprint. To make
@@ -211,10 +210,6 @@ python manage.py createsuperuser
 ---
 
 ## Notes and gotchas
-
-**Keep `ADMIN_BYPASS_ENABLED=0`.** The hardcoded administrator account
-(`GhostDog`) is an unauthenticated backdoor to superuser access on every tree.
-It is useful locally; it is unsafe on a public deployment.
 
 **Render's free tier sleeps.** Free web services idle after 15 minutes and take
 ~1 minute to wake. The first request after a pause will be slow. A paid `starter`

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import { DigestPanel } from "@/components/DigestPanel";
+import { BrandMark, BrandWordmark } from "@/components/BrandLogo";
 import { PathFinderPanel } from "@/components/PathFinderPanel";
 import { ProfilePanel } from "@/components/ProfilePanel";
 import { SearchPanel } from "@/components/SearchPanel";
@@ -98,23 +99,36 @@ export default function TreePage() {
       .listTrees()
       .then((data) => {
         setTrees(data);
-        if (data.length > 0 && activeTreeId === null) {
-          setActiveTree(data[0].id);
+        // The selected tree is persisted, so it can point at a tree that is
+        // no longer reachable: deleted, or shared with this user and then
+        // revoked. Keeping that id would make every request target a tree
+        // the user cannot access - the canvas would 404 and "Add person"
+        // would fail even though the tree picker shows a valid tree.
+        // Fall back to the first accessible tree whenever the current
+        // selection is not part of the list.
+        const selected = useAppStore.getState().activeTreeId;
+        const stillAccessible =
+          selected !== null && data.some((tree) => tree.id === selected);
+        if (!stillAccessible) {
+          setActiveTree(data.length > 0 ? data[0].id : null);
         }
       })
       .catch(() => setError("Could not load your trees."));
-    // `activeTreeId` is read only to decide whether to auto-select the first
-    // tree; including it would re-fetch the profile and the tree list on
+    // The current selection is read from the store inside the callback
+    // rather than from this closure, so `activeTreeId` is not a dependency
+    // here: including it would re-fetch the profile and the tree list on
     // every selection change.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token, setActiveTree, setTrees, logout]);
 
-  const loadGraph = useCallback(async () => {
-    if (activeTreeId === null) return;
+  const loadGraph = useCallback(async (treeId?: number | null) => {
+    // The tree id can be passed in because a tree may have just been created,
+    // in which case the state it would be read from has not updated yet.
+    const id = treeId ?? activeTreeId;
+    if (id === null || id === undefined) return;
     setLoading(true);
     setError(null);
     try {
-      const graph = await api.graph(activeTreeId);
+      const graph = await api.graph(id);
       setPeople(graph.people);
       setRelationships(graph.relationships);
       setMarriages(graph.marriages);
@@ -158,14 +172,25 @@ export default function TreePage() {
   }, [pathFrom, pathTo, activeTreeId]);
 
   async function createPerson() {
-    if (!newName.trim() || activeTreeId === null) return;
+    if (!newName.trim()) return;
     setCreating(true);
     setError(null);
     try {
-      await api.createPerson(activeTreeId, { full_name: newName.trim() });
+      let treeId = activeTreeId;
+      if (treeId === null) {
+        // The account has no tree yet. Adding the first person should start
+        // the tree rather than dead-end, so create one and use it.
+        const tree = await api.createTree({
+          name: `${user?.username ?? "My"} family tree`,
+        });
+        setTrees((current) => [...current, tree]);
+        setActiveTree(tree.id);
+        treeId = tree.id;
+      }
+      await api.createPerson(treeId, { full_name: newName.trim() });
       setNewName("");
       setShowAddPerson(false);
-      await loadGraph();
+      await loadGraph(treeId);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not add the person.");
     } finally {
@@ -207,7 +232,9 @@ export default function TreePage() {
     return (
       <main className="flex h-screen items-center justify-center bg-[#f7faf9]">
         <div className="rounded-2xl border border-[#e3e5e9] bg-white px-8 py-10 text-center shadow-sm">
-          <h1 className="text-[22px] font-bold text-[#1f2937]">GenTree</h1>
+          <h1 className="flex justify-center">
+            <BrandWordmark height={30} />
+          </h1>
           <p className="mt-1.5 text-[13.5px] text-[#6b7280]">
             Please sign in to view your family tree.
           </p>
@@ -227,12 +254,10 @@ export default function TreePage() {
       {/* Top bar */}
       <header className="z-30 flex h-14 shrink-0 items-center gap-2 border-b border-[#e3e5e9] bg-white px-3">
         <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#349783] text-[15px] font-bold text-white">
-            G
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white ring-1 ring-[#e3e5e9]">
+            <BrandMark size={26} />
           </div>
-          <span className="hidden text-[15px] font-bold text-[#1f2937] sm:inline">
-            GenTree
-          </span>
+          <BrandWordmark height={22} className="hidden sm:inline-flex" />
         </div>
 
         <select
@@ -412,6 +437,8 @@ export default function TreePage() {
               person={selectedPerson}
               treeId={activeTreeId ?? 0}
               canEdit={Boolean(isOwner) || Boolean(token)}
+              people={people}
+              marriages={marriages}
               onClose={() => {
                 setPanel("none");
                 setSelectedId(null);

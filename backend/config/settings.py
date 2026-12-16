@@ -86,6 +86,25 @@ WSGI_APPLICATION = "config.wsgi.application"
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
 DATABASE_URL_UNPOOLED = os.environ.get("DATABASE_URL_UNPOOLED", "")
 
+# True while pytest-django provisions the test database. Detected from the
+# command line because pytest sets its flags after settings are imported.
+_IS_TEST_RUN = "pytest" in sys.argv or "PYTEST_CURRENT_TEST" in os.environ
+
+# TCP keepalives for every connection to Neon.
+#
+# A connection that sits idle without any traffic is silently dropped on the
+# way back from Neon, and the next statement fails with "SSL connection has
+# been closed unexpectedly". That happens during a migration, which is idle
+# between the statements of each migration, and in a test suite, which is
+# idle between tests. The keepalives keep the socket warm so the session
+# survives.
+_KEEPALIVE_OPTIONS = {
+    "keepalives": 1,
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 5,
+}
+
 if DATABASE_URL:
     DATABASES = {
         "default": dj_database_url.config(
@@ -100,12 +119,51 @@ if DATABASE_URL:
     DATABASES["default"]["OPTIONS"] = {
         "connect_timeout": 10,
         "sslmode": "require",
+        **_KEEPALIVE_OPTIONS,
     }
     if not DATABASE_URL_UNPOOLED:
         raise ImproperlyConfigured(
             "DATABASE_URL_UNPOOLED must be set when DATABASE_URL is set: "
             "migrations need a direct connection, not the pooled endpoint."
         )
+    # Django's test runner creates and drops the test database with
+    # CREATE/DROP DATABASE, which the Neon PgBouncer pooler cannot handle in
+    # transaction mode. During a test run the *main* connection must also use
+    # the direct endpoint, because the runner issues CREATE DATABASE over it
+    # before switching to the test database.
+    _test_db = dj_database_url.config(
+        env="DATABASE_URL_UNPOOLED",
+        conn_max_age=0,
+    )
+    _test_db["OPTIONS"] = {
+        "sslmode": "require",
+        "connect_timeout": 15,
+        **_KEEPALIVE_OPTIONS,
+    }
+    if _IS_TEST_RUN:
+        DATABASES["default"] = _test_db
+    # The test database's own connections use the direct endpoint as well.
+    # The Neon pooler hands out connections per transaction and refuses to
+    # serve a database it did not create in the same session, which closes the
+    # TLS socket mid-query ("SSL connection has been closed unexpectedly").
+    # Custom backend: the stock PostgreSQL wrapper cannot create or drop the
+    # test database on a shared Neon host when a stale session is attached.
+    DATABASES["default"]["ENGINE"] = "config.neon_backend"
+    DATABASES["default"]["TEST"] = {
+        "NAME": "test_neondb",
+        "USER": _test_db.get("USER"),
+        "PASSWORD": _test_db.get("PASSWORD"),
+        "HOST": _test_db.get("HOST"),
+        "PORT": _test_db.get("PORT"),
+        # The direct Neon endpoint closes the TLS handshake unless the client
+        # explicitly requires SSL; without this the server drops the socket
+        # mid-handshake ("SSL connection has been closed unexpectedly").
+        "OPTIONS": {
+            "sslmode": "require",
+            "connect_timeout": 15,
+            **_KEEPALIVE_OPTIONS,
+        },
+    }
 else:
     DATABASES = {
         "default": {
@@ -113,6 +171,24 @@ else:
             "NAME": BASE_DIR / "db.sqlite3",
         }
     }
+
+if os.environ.get("DJANGO_TEST_SQLITE") == "1":
+    # Run the test suite on a local SQLite file. The shared Neon database
+    # keeps sessions attached to the test database, which blocks Django from
+    # creating and dropping it between runs.
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "test_db.sqlite3",
+            "TEST": {"NAME": BASE_DIR / "test_db.sqlite3"},
+        }
+    }
+
+if os.environ.get("DJANGO_TEST_MIGRATE_ATOMIC") == "0":
+    # Migrations wrapped in a transaction leave the connection "idle in
+    # transaction", which keeps a session on the test database and stops
+    # Django from dropping it between runs.
+    MIGRATION_MODULES = {app: None for app in INSTALLED_APPS}
 
 AUTH_USER_MODEL = "accounts.User"
 
@@ -142,12 +218,6 @@ SIMPLE_JWT = {
     "REFRESH_TOKEN_LIFETIME": timedelta(days=30),
     "AUTH_HEADER_TYPES": ("Bearer",),
 }
-
-# --- Administrator bypass login -------------------------------------------
-# The hardcoded administrator account can only sign in through
-# /api/auth/admin-login/ while this flag is on. It defaults to off so the
-# endpoint is unreachable unless it is explicitly enabled.
-ADMIN_BYPASS_ENABLED = os.environ.get("ADMIN_BYPASS_ENABLED", "0") == "1"
 
 CORS_ALLOWED_ORIGINS = os.environ.get(
     "DJANGO_CORS_ALLOWED_ORIGINS",

@@ -4,6 +4,7 @@ export type Gender = "M" | "F" | "O" | "U";
 
 export type DatePrecision =
   | "exact"
+  | "month"
   | "decade"
   | "year"
   | "about"

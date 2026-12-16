@@ -89,17 +89,51 @@ npm install
 npm run dev
 ```
 
-Opens at `http://localhost:3000`. Set `NEXT_PUBLIC_API_URL` in
-`frontend/.env.local` to point it at your API.
+Opens at `http://localhost:3000`. The dev script wires the API URL for you:
+`NEXT_PUBLIC_API_URL` is inlined into the client bundle at build time, so it
+has to be set before the server starts. `npm run dev` points it at the local
+Django API (`http://127.0.0.1:8000`); `npm run build` and the deploy scripts
+point it at the deployed API from `frontend/wrangler.jsonc`.
+
+To point the dev server somewhere else, set the variable yourself — it takes
+precedence over the defaults:
+
+```bash
+NEXT_PUBLIC_API_URL=https://gentree-api-47w1.onrender.com npm run dev
+```
 
 ### Tests
 
 ```bash
 cd backend  && python -m pytest        # API + kinship engine
-cd frontend && npx tsx --test src/lib/layout.test.ts   # layout engine
+cd frontend && npm run test:all        # layout engine + tree page behaviour
 cd frontend && npm run typecheck
 cd frontend && npm run lint
 ```
+
+`npm run test:all` runs both frontend suites: `npm run test` for the pure
+logic tests, and `npm run test:dom` for the DOM test that mounts the tree
+page and drives the "Add person" flow.
+
+#### Browser tests
+
+The browser suites drive a real Chrome against the running app, so the
+backend and the frontend have to be up first (`python manage.py runserver`
+in `backend/` and `npm run dev` in `frontend/`).
+
+```bash
+cd frontend && npm run test:browser:all   # tree layout + profile form
+cd frontend && npm run test:geometry      # connector geometry report
+```
+
+| Suite | What it covers |
+| --- | --- |
+| `test:browser` | Cards render, connectors are orthogonal and never cross, no card overlaps, all four handles sit on the right edges, the three layout modes, profile and add-person panels |
+| `test:browser:profile` | The partial birth-date form (year only, year plus month, exact date), saving, the round-trip through the API, and adding a member |
+| `test:geometry` | Prints every connector path and card box so a suspect line can be traced back to the family that owns it |
+
+The profile suite creates a member called "Probe Person" and removes it again
+when it finishes, so a run leaves the tree as it found it.
 
 ---
 
@@ -113,9 +147,6 @@ cd frontend && npm run lint
 
 The backend's build step runs `python manage.py migrate --noinput` before the
 service goes live, so schema changes land automatically on every deploy.
-
-Keep `ADMIN_BYPASS_ENABLED=0` in production — it enables a hardcoded
-administrator account that must stay unreachable.
 
 ---
 

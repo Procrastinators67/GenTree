@@ -5,6 +5,8 @@ have several parents (adoption, step-relationships), multiple marriages, and
 both biological and adoptive children. Every relationship is a first-class row
 so that edge semantics (adopted, step, divorced) survive round-trips.
 """
+import datetime
+
 from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -20,6 +22,7 @@ class Gender(models.TextChoices):
 
 class DatePrecision(models.TextChoices):
     EXACT = "exact", "Exact"
+    MONTH = "month", "Month"
     DECADE = "decade", "Decade"
     YEAR = "year", "Year"
     ABOUT = "about", "About (c.)"
@@ -257,9 +260,89 @@ class PhotoTag(models.Model):
         return f"{self.person} @ {self.image}"
 
 
+#: The largest birth-year gap still considered plausible between siblings.
+MAX_SIBLING_BIRTH_YEAR_GAP = 40
+
+
+def person_birth_year(person) -> int | None:
+    """The year a person was born, or None when it is not known.
+
+    A person may store an exact `birth_date` and a separate `birth_year` for
+    partial dates, so the date wins when both are present.
+    """
+    if person is None:
+        return None
+    if person.birth_date is not None:
+        return person.birth_date.year
+    return person.birth_year
+
+
+def ancestor_ids(person) -> list[int]:
+    """Every ancestor of a person, walking up the parent links.
+
+    The graph is a DAG in theory, but nothing stops a cycle from being
+    written, so the walk tracks the people it has already visited and stops
+    when it would revisit one. That keeps a cyclic graph from looping
+    forever.
+    """
+    if person is None:
+        return []
+
+    seen: set[int] = {person.pk}
+    found: list[int] = []
+    # The frontier holds the people whose parents are not yet visited.
+    frontier = [person.pk]
+    while frontier:
+        current = frontier.pop()
+        parent_ids = (
+            Relationship.objects.filter(child_id=current)
+            .values_list("parent_id", flat=True)
+            .distinct()
+        )
+        for parent_id in parent_ids:
+            if parent_id in seen:
+                # A cycle, or a second path to somebody already visited.
+                continue
+            seen.add(parent_id)
+            found.append(parent_id)
+            frontier.append(parent_id)
+    return found
+
+
+def descendant_ids(person) -> list[int]:
+    """Every descendant of a person, walking down the child links.
+
+    The same cycle guard as `ancestor_ids` applies: a cycle in the graph must
+    not make the walk run forever.
+    """
+    if person is None:
+        return []
+
+    seen: set[int] = {person.pk}
+    found: list[int] = []
+    frontier = [person.pk]
+    while frontier:
+        current = frontier.pop()
+        child_ids = (
+            Relationship.objects.filter(parent_id=current)
+            .values_list("child_id", flat=True)
+            .distinct()
+        )
+        for child_id in child_ids:
+            if child_id in seen:
+                continue
+            seen.add(child_id)
+            found.append(child_id)
+            frontier.append(child_id)
+    return found
+
+
 def format_year(date_value, year_value, precision) -> str:
     """Render an approximate date as a human label such as 'c. 1945'."""
     if date_value:
+        if precision == DatePrecision.MONTH:
+            # Stored as the first of the month: show month and year only.
+            return date_value.strftime("%b %Y")
         return date_value.strftime("%d %b %Y")
     if year_value is None:
         return ""
@@ -272,3 +355,36 @@ def format_year(date_value, year_value, precision) -> str:
     if precision == DatePrecision.DECADE:
         return f"{year_value}s"
     return str(year_value)
+
+
+def resolve_partial_date(year, month, day):
+    """Turn a partially known date into (date, year, precision).
+
+    Family histories rarely hold a full date. A user may know only the year,
+    or the year and month. This normalises those combinations:
+
+    - year only      -> (None, year, "year")
+    - year + month   -> (date(year, month, 1), year, "month")
+    - year + month + day -> (date(year, month, day), year, "exact")
+
+    A known month is stored as the first of that month so the month itself is
+    not lost; the "month" precision tells the label to render the year and
+    month only rather than the full day.
+    """
+    if year is None:
+        return None, None, DatePrecision.UNKNOWN
+
+    if month is None:
+        return None, year, DatePrecision.YEAR
+
+    if day is None:
+        try:
+            return datetime.date(year, month, 1), year, DatePrecision.MONTH
+        except ValueError:
+            return None, year, DatePrecision.YEAR
+
+    try:
+        return datetime.date(year, month, day), year, DatePrecision.EXACT
+    except ValueError:
+        # Impossible date such as 31 February; fall back to the year alone.
+        return None, year, DatePrecision.YEAR

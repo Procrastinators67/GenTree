@@ -1,14 +1,18 @@
 /**
- * Runs the OpenNext build with NEXT_PUBLIC_API_URL guaranteed to be set.
+ * Runs a command with NEXT_PUBLIC_API_URL guaranteed to be set.
  *
- * Next.js inlines `NEXT_PUBLIC_*` values into the client bundle at build time.
- * When the variable is absent the browser silently falls back to
- * http://127.0.0.1:8000 and every API call fails with an opaque network error
- * that looks like a server outage. This wrapper resolves the URL (from the
- * environment, or from `vars` in wrangler.jsonc) and exports it before the
- * build starts, so the correct value is always inlined.
+ * Next.js inlines `NEXT_PUBLIC_*` values into the client bundle at build
+ * time. When the variable is absent the browser bundle throws
+ * "NEXT_PUBLIC_API_URL was not set at build time", so every API call fails.
  *
- * Usage: node scripts/build-with-api-url.mjs <command> [args...]
+ * This wrapper resolves the URL and exports it before the command starts:
+ *
+ *   1. `NEXT_PUBLIC_API_URL` from the environment (highest precedence).
+ *   2. `NEXT_PUBLIC_API_URL` from `vars` in wrangler.jsonc (the deployed API).
+ *   3. The local Django API, when `--local` is passed (the default for dev).
+ *
+ * Usage:
+ *   node scripts/with-api-url.mjs [--local] <command> [args...]
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -16,6 +20,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** The Django API running locally via `python manage.py runserver 8000`. */
+const LOCAL_API_URL = "http://127.0.0.1:8000";
 
 function fromWrangler() {
   try {
@@ -31,14 +38,22 @@ function fromWrangler() {
   }
 }
 
-const apiUrl = process.env.NEXT_PUBLIC_API_URL?.trim() || fromWrangler();
+const argv = process.argv.slice(2);
+const useLocal = argv.includes("--local");
+const rest = argv.filter((arg) => arg !== "--local");
+
+// In local development the deployed URL would point at production, so the
+// local API is used unless the environment says otherwise.
+const apiUrl =
+  process.env.NEXT_PUBLIC_API_URL?.trim() ||
+  (useLocal ? LOCAL_API_URL : fromWrangler());
 
 if (!apiUrl) {
   console.error(
     "\nNEXT_PUBLIC_API_URL is not set.\n\n" +
       "It must be present at build time so the API URL is inlined into the\n" +
-      "client bundle. Set it in the environment, or add it to `vars` in\n" +
-      "frontend/wrangler.jsonc.\n",
+      "client bundle. Set it in the environment, add it to `vars` in\n" +
+      "frontend/wrangler.jsonc, or pass --local to use the local API.\n",
   );
   process.exit(1);
 }
@@ -53,9 +68,11 @@ if (!/^https?:\/\//.test(apiUrl)) {
 
 console.log(`Using API URL: ${apiUrl}`);
 
-const [command, ...args] = process.argv.slice(2);
+const [command, ...args] = rest;
 if (!command) {
-  console.error("\nUsage: node scripts/build-with-api-url.mjs <command> [args...]\n");
+  console.error(
+    "\nUsage: node scripts/with-api-url.mjs [--local] <command> [args...]\n",
+  );
   process.exit(1);
 }
 

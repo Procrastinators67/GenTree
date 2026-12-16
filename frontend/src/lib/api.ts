@@ -28,14 +28,41 @@ import type {
 const API_BASE = (() => {
   const configured = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
   if (configured) return configured;
-  if (typeof window !== "undefined") {
-    throw new Error(
-      "NEXT_PUBLIC_API_URL was not set at build time. " +
-        "Set it before building so the API URL is inlined into the client bundle.",
-    );
-  }
-  return "http://127.0.0.1:8000";
+  // Server side (tests, tooling) there is no bundle to inline into, so the
+  // local API is a safe default.
+  if (typeof window === "undefined") return "http://127.0.0.1:8000";
+  // In the browser the value should have been inlined at build time. Do not
+  // throw here: this module is imported while the bundle is still evaluating,
+  // so throwing here replaces the whole page with a runtime error instead of
+  // letting the app render and explain the problem.
+  return "";
 })();
+
+/** True when the API URL was inlined into the bundle. */
+export function isApiUrlConfigured(): boolean {
+  return API_BASE !== "";
+}
+
+/** The message shown when the API URL is missing from the bundle. */
+export function getApiBaseErrorMessage(): string {
+  return (
+    "NEXT_PUBLIC_API_URL was not set at build time. " +
+    "Set it before building so the API URL is inlined into the client bundle."
+  );
+}
+
+/**
+ * The API base URL to call.
+ *
+ * Throws when the URL was not inlined at build time, so the caller can show
+ * an actionable message instead of failing with an opaque network error.
+ */
+export function getApiBase(): string {
+  if (!API_BASE) {
+    throw new Error(getApiBaseErrorMessage());
+  }
+  return API_BASE;
+}
 
 const ACCESS_KEY = "gentree.access";
 const REFRESH_KEY = "gentree.refresh";
@@ -78,7 +105,7 @@ async function refreshAccessToken(): Promise<boolean> {
   const refresh = getRefreshToken();
   if (!refresh) return false;
   try {
-    const response = await fetch(`${API_BASE}/api/auth/token/refresh/`, {
+    const response = await fetch(`${getApiBase()}/api/auth/token/refresh/`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refresh }),
@@ -118,11 +145,21 @@ export async function apiRequest<T>(
     if (token) finalHeaders.set("Authorization", `Bearer ${token}`);
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...rest,
-    headers: finalHeaders,
-    body: payload,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${getApiBase()}${path}`, {
+      ...rest,
+      headers: finalHeaders,
+      body: payload,
+    });
+  } catch (err) {
+    // A missing build-time API URL is a configuration problem, not a server
+    // problem. Report it as such so the UI can show the real cause.
+    if (!isApiUrlConfigured()) {
+      throw new ApiError(0, getApiBaseErrorMessage(), null);
+    }
+    throw err;
+  }
 
   if (response.status === 401 && auth && !_retry) {
     const refreshed = await refreshAccessToken();
@@ -146,14 +183,48 @@ export async function apiRequest<T>(
   }
 
   if (!response.ok) {
-    const message =
-      typeof data === "object" && data !== null && "detail" in data
-        ? String((data as { detail: string }).detail)
-        : `Request failed with status ${response.status}`;
+    const message = extractErrorMessage(data, response.status);
     throw new ApiError(response.status, message, data);
   }
 
   return data as T;
+}
+
+/**
+ * Turn an API error payload into a message a person can act on.
+ *
+ * Django REST Framework reports errors in several shapes:
+ *   - `{"detail": "..."}` for general failures,
+ *   - `{"username": ["This username is taken."]}` for field validation,
+ *   - `["...errors..."]` for a bare list.
+ * All of them are flattened to a single readable line.
+ */
+export function extractErrorMessage(data: unknown, status: number): string {
+  const fallback = `Request failed with status ${status}`;
+
+  if (typeof data === "string" && data.trim()) return data;
+  if (!data || typeof data !== "object") return fallback;
+
+  // `{"detail": "..."}` - the general form.
+  if ("detail" in data) {
+    const detail = (data as { detail: unknown }).detail;
+    if (typeof detail === "string" && detail.trim()) return detail;
+  }
+
+  // `{"field": ["message", ...]}` - field level validation errors.
+  const parts: string[] = [];
+  for (const [field, value] of Object.entries(data as Record<string, unknown>)) {
+    if (field === "detail") continue;
+    const messages = Array.isArray(value) ? value : [value];
+    for (const message of messages) {
+      if (typeof message === "string" && message.trim()) {
+        parts.push(message.trim());
+      }
+    }
+  }
+  if (parts.length > 0) return parts.join(" ");
+
+  return fallback;
 }
 
 export const api = {
@@ -229,15 +300,33 @@ export const api = {
       anchor_id: number;
       relative_id?: number;
       new_person?: Record<string, unknown>;
+      /**
+       * A father and a mother who are added as the parents of the anchor
+       * at once. They are married to each other, so the family is drawn
+       * with one bus.
+       */
+      parents?: Array<Record<string, unknown>>;
+      /**
+       * A couple whose child is being added, when the other parent is not
+       * known yet and a placeholder is made for them.
+       */
+      new_parents?: Array<Record<string, unknown>>;
       shared_parent_id?: number;
       relationship_type?: string;
       marriage_type?: string;
     },
   ) =>
-    apiRequest<{ anchor: Person; relative: Person; relation: string }>(
-      `/api/trees/${treeId}/add-relative/`,
-      { method: "POST", body },
-    ),
+    apiRequest<{
+      anchor: Person;
+      relative: Person;
+      relation: string;
+      /** True when the relative was already in the tree and was linked. */
+      merged: boolean;
+      /** The names of the people that were linked rather than created. */
+      merged_names: string[];
+      /** A message about what happened, for the user to read. */
+      message: string;
+    }>(`/api/trees/${treeId}/add-relative/`, { method: "POST", body }),
 
   deleteRelationship: (id: number) =>
     apiRequest<void>(`/api/relationships/${id}/`, { method: "DELETE" }),
@@ -365,5 +454,3 @@ export const api = {
   deleteLifeEvent: (id: number) =>
     apiRequest<void>(`/api/events/${id}/`, { method: "DELETE" }),
 };
-
-export { API_BASE };

@@ -6,6 +6,7 @@ import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 
 import { useAppStore } from "@/store/useAppStore";
+import { BrandMark, BrandWordmark } from "@/components/BrandLogo";
 
 export default function HomePage() {
   const router = useRouter();
@@ -23,11 +24,11 @@ export default function HomePage() {
         transition={{ duration: 0.4 }}
         className="max-w-[560px]"
       >
-        <div className="mx-auto mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#349783] text-[26px] font-bold text-white shadow-sm">
-          G
+        <div className="mx-auto mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-white shadow-sm ring-1 ring-[#e3e5e9]">
+          <BrandMark size={40} />
         </div>
-        <h1 className="text-[34px] font-bold leading-tight text-[#1f2937]">
-          GenTree
+        <h1 className="flex justify-center">
+          <BrandWordmark height={44} />
         </h1>
         <p className="mt-3 text-[15px] leading-relaxed text-[#6b7280]">
           A collaborative family tree that understands real genealogies —

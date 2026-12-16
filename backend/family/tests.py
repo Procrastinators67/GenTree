@@ -116,6 +116,152 @@ class TestPersonCrud:
         assert response.status_code == 201
         assert response.data["birth_label"] == "c. 1945"
 
+    def test_create_person_with_year_only(self, auth, tree):
+        response = auth.post(
+            "/api/people/",
+            {"tree": tree.id, "full_name": "Year Only", "birth_year": 1945},
+        )
+        assert response.status_code == 201
+        assert response.data["birth_year"] == 1945
+        assert response.data["birth_date"] is None
+        assert response.data["birth_precision"] == "year"
+        assert response.data["birth_label"] == "1945"
+
+    def test_create_person_with_year_and_month(self, auth, tree):
+        response = auth.post(
+            "/api/people/",
+            {
+                "tree": tree.id,
+                "full_name": "Month Known",
+                "birth_year": 1945,
+                "birth_month": 3,
+            },
+        )
+        assert response.status_code == 201
+        assert response.data["birth_year"] == 1945
+        assert response.data["birth_precision"] == "month"
+        # The month is kept but the day is not invented.
+        assert response.data["birth_date"] == "1945-03-01"
+        assert response.data["birth_label"] == "Mar 1945"
+
+    def test_create_person_with_full_date(self, auth, tree):
+        response = auth.post(
+            "/api/people/",
+            {
+                "tree": tree.id,
+                "full_name": "Exact Date",
+                "birth_year": 1945,
+                "birth_month": 3,
+                "birth_day": 12,
+            },
+        )
+        assert response.status_code == 201
+        assert response.data["birth_date"] == "1945-03-12"
+        assert response.data["birth_precision"] == "exact"
+        assert response.data["birth_label"] == "12 Mar 1945"
+
+    def test_month_without_year_is_rejected(self, auth, tree):
+        response = auth.post(
+            "/api/people/",
+            {"tree": tree.id, "full_name": "No Year", "birth_month": 3},
+        )
+        assert response.status_code == 400
+        assert "birth_year" in response.data
+
+    def test_impossible_day_falls_back_to_year(self, auth, tree):
+        response = auth.post(
+            "/api/people/",
+            {
+                "tree": tree.id,
+                "full_name": "Bad Day",
+                "birth_year": 1945,
+                "birth_month": 2,
+                "birth_day": 31,
+            },
+        )
+        assert response.status_code == 201
+        assert response.data["birth_year"] == 1945
+        assert response.data["birth_precision"] == "year"
+
+    def test_update_person_to_full_date(self, auth, tree):
+        person = make_person(tree, "Updater", birth_year=1900, birth_precision="year")
+        response = auth.patch(
+            f"/api/people/{person.id}/",
+            {"birth_year": 1900, "birth_month": 6, "birth_day": 15},
+        )
+        assert response.status_code == 200
+        assert response.data["birth_date"] == "1900-06-15"
+        assert response.data["birth_precision"] == "exact"
+
+    def test_clearing_the_date(self, auth, tree):
+        person = make_person(
+            tree, "Forgetful", birth_year=1900, birth_precision="year"
+        )
+        response = auth.patch(
+            f"/api/people/{person.id}/",
+            {"birth_year": "", "birth_month": "", "birth_day": ""},
+        )
+        assert response.status_code == 200
+        assert response.data["birth_year"] is None
+        assert response.data["birth_date"] is None
+
+    def test_dropping_the_month_clears_the_stored_date(self, auth, tree):
+        """Going back from an exact date to a bare year must clear the date.
+
+        The card label is built from the stored date, so a stale date would
+        keep rendering a day the user has just removed.
+        """
+        person = make_person(tree, "Exact", birth_year=1900, birth_precision="year")
+        auth.patch(
+            f"/api/people/{person.id}/",
+            {"birth_year": 1900, "birth_month": 6, "birth_day": 15},
+            content_type="application/json",
+        )
+        response = auth.patch(
+            f"/api/people/{person.id}/",
+            {"birth_year": 1900, "birth_month": None, "birth_day": None},
+            content_type="application/json",
+        )
+        assert response.status_code == 200
+        assert response.data["birth_date"] is None
+        assert response.data["birth_year"] == 1900
+        assert response.data["birth_precision"] == "year"
+        assert response.data["birth_label"] == "1900"
+
+    def test_dropping_the_day_keeps_the_month(self, auth, tree):
+        """Going back from an exact date to a year and month keeps the month."""
+        person = make_person(tree, "Exact", birth_year=1900, birth_precision="year")
+        auth.patch(
+            f"/api/people/{person.id}/",
+            {"birth_year": 1900, "birth_month": 6, "birth_day": 15},
+            content_type="application/json",
+        )
+        response = auth.patch(
+            f"/api/people/{person.id}/",
+            {"birth_year": 1900, "birth_month": 6, "birth_day": None},
+            content_type="application/json",
+        )
+        assert response.status_code == 200
+        assert response.data["birth_date"] == "1900-06-01"
+        assert response.data["birth_precision"] == "month"
+        assert response.data["birth_label"] == "Jun 1900"
+
+
+    def test_death_date_accepts_partial_input(self, auth, tree):
+        response = auth.post(
+            "/api/people/",
+            {
+                "tree": tree.id,
+                "full_name": "Died In March",
+                "birth_year": 1900,
+                "death_year": 1980,
+                "death_month": 3,
+            },
+        )
+        assert response.status_code == 201
+        assert response.data["death_precision"] == "month"
+        assert response.data["death_label"] == "Mar 1980"
+
     def test_rejects_death_before_birth(self, auth, tree):
         response = auth.post(
             "/api/people/",
@@ -465,3 +611,723 @@ class TestMapEndpoint:
         assert response.status_code == 200
         assert len(response.data["points"]) == 1
         assert response.data["points"][0]["kind"] == "birth"
+
+
+class TestBirthOrderConstraint:
+    """A child cannot be born before their parent."""
+
+    def test_relationship_rejects_child_born_before_parent(self, auth, tree):
+        parent = make_person(tree, "Parent", birth_year=2000)
+        child = make_person(tree, "Child", birth_year=1990)
+        response = auth.post(
+            "/api/relationships/",
+            {"tree": tree.id, "parent": parent.id, "child": child.id},
+        )
+        assert response.status_code == 400
+        assert not Relationship.objects.filter(parent=parent, child=child).exists()
+
+    def test_relationship_accepts_child_born_after_parent(self, auth, tree):
+        parent = make_person(tree, "Parent", birth_year=1900)
+        child = make_person(tree, "Child", birth_year=1950)
+        response = auth.post(
+            "/api/relationships/",
+            {"tree": tree.id, "parent": parent.id, "child": child.id},
+        )
+        assert response.status_code == 201
+
+    def test_relationship_allows_unknown_birth_year(self, auth, tree):
+        parent = make_person(tree, "Parent", birth_year=None)
+        child = make_person(tree, "Child", birth_year=1950)
+        response = auth.post(
+            "/api/relationships/",
+            {"tree": tree.id, "parent": parent.id, "child": child.id},
+        )
+        assert response.status_code == 201
+
+    def test_relationship_allows_same_birth_year(self, auth, tree):
+        parent = make_person(tree, "Parent", birth_year=1950)
+        child = make_person(tree, "Child", birth_year=1950)
+        response = auth.post(
+            "/api/relationships/",
+            {"tree": tree.id, "parent": parent.id, "child": child.id},
+        )
+        assert response.status_code == 201
+
+    def test_add_parent_rejects_parent_born_after_child(self, auth, tree):
+        child = make_person(tree, "Child", birth_year=1990)
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": child.id,
+                "new_person": {"full_name": "Late Father", "birth_year": 2000},
+            },
+            format="json",
+        )
+        assert response.status_code == 400
+        assert not Person.objects.filter(full_name="Late Father").exists()
+
+    def test_add_child_rejects_child_born_before_parent(self, auth, tree):
+        parent = make_person(tree, "Parent", birth_year=2000)
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "child",
+                "anchor_id": parent.id,
+                "new_person": {"full_name": "Early Child", "birth_year": 1990},
+            },
+            format="json",
+        )
+        assert response.status_code == 400
+        assert not Person.objects.filter(full_name="Early Child").exists()
+
+    def test_changing_birth_year_cannot_break_an_existing_link(self, auth, tree):
+        parent = make_person(tree, "Parent", birth_year=1900)
+        child = make_person(tree, "Child", birth_year=1950)
+        Relationship.objects.create(tree=tree, parent=parent, child=child)
+        response = auth.patch(
+            f"/api/people/{parent.id}/",
+            {"birth_year": 1975},
+        )
+        assert response.status_code == 400
+        parent.refresh_from_db()
+        assert parent.birth_year == 1900
+
+    def test_changing_birth_year_that_keeps_the_link_valid(self, auth, tree):
+        parent = make_person(tree, "Parent", birth_year=1900)
+        child = make_person(tree, "Child", birth_year=1950)
+        Relationship.objects.create(tree=tree, parent=parent, child=child)
+        response = auth.patch(
+            f"/api/people/{parent.id}/",
+            {"birth_year": 1890},
+        )
+        assert response.status_code == 200
+        parent.refresh_from_db()
+        assert parent.birth_year == 1890
+
+    def test_database_rejects_a_child_born_before_their_parent(self, tree):
+        from django.db import IntegrityError, transaction
+
+        parent = make_person(tree, "Parent", birth_year=2000)
+        child = make_person(tree, "Child", birth_year=1990)
+        with pytest.raises(IntegrityError):
+            with transaction.atomic():
+                Relationship.objects.create(tree=tree, parent=parent, child=child)
+
+
+class TestAncestorBirthOrderConstraint:
+    """A child cannot be born before ANY ancestor, not only their parent."""
+
+    def test_child_born_before_grandparent_is_rejected(self, auth, tree):
+        # The grandparent's birth year is unknown when the link to the parent
+        # is created, so the direct rule cannot check it. The parent (1970)
+        # has a child (1980). Setting the grandparent's year to 1995 puts
+        # the parent before the grandparent and the child before the
+        # grandparent, while the child is still after its direct parent.
+        grandparent = make_person(tree, "Grandparent", birth_year=None)
+        parent = make_person(tree, "Parent", birth_year=1970)
+        child = make_person(tree, "Child", birth_year=1980)
+        Relationship.objects.create(tree=tree, parent=grandparent, child=parent)
+        Relationship.objects.create(tree=tree, parent=parent, child=child)
+
+        response = auth.patch(
+            f"/api/people/{grandparent.id}/",
+            {"birth_year": 1995},
+        )
+        assert response.status_code == 400
+        grandparent.refresh_from_db()
+        assert grandparent.birth_year is None
+
+    def test_child_born_before_direct_parent_is_still_rejected(self, auth, tree):
+        parent = make_person(tree, "Parent", birth_year=1970)
+        child = make_person(tree, "Child", birth_year=1960)
+        response = auth.post(
+            "/api/relationships/",
+            {"tree": tree.id, "parent": parent.id, "child": child.id},
+        )
+        assert response.status_code == 400
+        assert not Relationship.objects.filter(parent=parent, child=child).exists()
+
+    def test_parent_born_after_their_own_descendant_is_rejected(self, auth, tree):
+        parent = make_person(tree, "Parent", birth_year=1970)
+        child = make_person(tree, "Child", birth_year=1990)
+        Relationship.objects.create(tree=tree, parent=parent, child=child)
+
+        # The parent is moved to 2000, which is after their own descendant.
+        response = auth.patch(
+            f"/api/people/{parent.id}/",
+            {"birth_year": 2000},
+        )
+        assert response.status_code == 400
+        parent.refresh_from_db()
+        assert parent.birth_year == 1970
+
+    def test_a_cycle_in_the_relationships_does_not_hang(self, auth, tree):
+        # A cycle would make an unbounded walk loop forever. The request
+        # must return instead.
+        first = make_person(tree, "First", birth_year=1950)
+        second = make_person(tree, "Second", birth_year=1960)
+        Relationship.objects.create(tree=tree, parent=first, child=second)
+
+        response = auth.post(
+            "/api/relationships/",
+            {"tree": tree.id, "parent": second.id, "child": first.id},
+        )
+        # The link closes the cycle, and it is rejected because the first
+        # person was born before their own descendant. The point is that the
+        # request returns at all.
+        assert response.status_code in (201, 400)
+
+    def test_unknown_birth_year_on_an_intermediate_ancestor_does_not_block(
+        self, auth, tree
+    ):
+        # The walk has to cross the ancestor whose year is unknown and still
+        # reach the ancestor beyond them.
+        grandparent = make_person(tree, "Grandparent", birth_year=None)
+        middle = make_person(tree, "Middle", birth_year=None)
+        child = make_person(tree, "Child", birth_year=1980)
+        Relationship.objects.create(tree=tree, parent=grandparent, child=middle)
+        Relationship.objects.create(tree=tree, parent=middle, child=child)
+
+        grandparent.birth_year = 1999
+        response = auth.patch(
+            f"/api/people/{grandparent.id}/",
+            {"birth_year": 1999},
+        )
+        assert response.status_code == 400
+        grandparent.refresh_from_db()
+        assert grandparent.birth_year is None
+
+    def test_a_valid_multi_generation_tree_is_accepted(self, auth, tree):
+        grandparent = make_person(tree, "Grandparent", birth_year=1900)
+        parent = make_person(tree, "Parent", birth_year=1930)
+        child = make_person(tree, "Child", birth_year=1960)
+        Relationship.objects.create(tree=tree, parent=grandparent, child=parent)
+        Relationship.objects.create(tree=tree, parent=parent, child=child)
+
+        response = auth.post(
+            "/api/relationships/",
+            {"tree": tree.id, "parent": parent.id, "child": child.id},
+        )
+        # The link already exists, so the response is a rejection of the
+        # duplicate rather than of the birth order.
+        assert response.status_code == 400
+
+        fresh_child = make_person(tree, "Fresh Child", birth_year=1990)
+        response = auth.post(
+            "/api/relationships/",
+            {"tree": tree.id, "parent": parent.id, "child": fresh_child.id},
+        )
+        assert response.status_code == 201
+
+    def test_database_rejects_a_child_born_before_an_ancestor(self, tree):
+        from django.db import IntegrityError, transaction
+
+        grandparent = make_person(tree, "Grandparent", birth_year=None)
+        parent = make_person(tree, "Parent", birth_year=None)
+        child = make_person(tree, "Child", birth_year=1980)
+        Relationship.objects.create(tree=tree, parent=grandparent, child=parent)
+        Relationship.objects.create(tree=tree, parent=parent, child=child)
+
+        # The grandparent is born after the child, but the direct parent's
+        # year is unknown, so only the ancestor walk can catch it.
+        with pytest.raises(IntegrityError):
+            with transaction.atomic():
+                grandparent.birth_year = 1999
+                grandparent.save(update_fields=["birth_year"])
+
+    def test_a_direct_sql_insert_cannot_bypass_the_ancestor_rule(self, tree):
+        """The rule is in the database, so raw SQL cannot get around it.
+
+        The rows are written with SQL rather than through the ORM, so the
+        serializer is not involved and only the trigger can refuse the write.
+        """
+        from django.db import IntegrityError, connection, transaction
+
+        grandparent = make_person(tree, "Grandparent", birth_year=1900)
+        parent = make_person(tree, "Parent", birth_year=1970)
+        child = make_person(tree, "Child", birth_year=1950)
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO family_relationship
+                       (tree_id, parent_id, child_id, relationship_type,
+                        start_year, end_year, created_at)
+                VALUES (%s, %s, %s, 'biological', NULL, NULL, NOW())
+                """,
+                [tree.id, grandparent.id, parent.id],
+            )
+
+        # The child (1950) is born before the parent (1970). The trigger
+        # refuses the link, and it names the ancestor, which is what shows
+        # the chain rule is what refused it rather than the single-level
+        # rule of migration 0003.
+        with pytest.raises(IntegrityError) as caught:
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        """
+                        INSERT INTO family_relationship
+                               (tree_id, parent_id, child_id, relationship_type,
+                                start_year, end_year, created_at)
+                        VALUES (%s, %s, %s, 'biological', NULL, NULL, NOW())
+                        """,
+                        [tree.id, parent.id, child.id],
+                    )
+
+        assert "ancestor" in str(caught.value), str(caught.value)
+
+    def test_a_direct_sql_update_cannot_bypass_the_ancestor_rule(self, tree):
+        """A birth year set with SQL is checked against the whole chain."""
+        from django.db import IntegrityError, connection, transaction
+
+        grandparent = make_person(tree, "Grandparent", birth_year=None)
+        parent = make_person(tree, "Parent", birth_year=None)
+        child = make_person(tree, "Child", birth_year=1980)
+
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                INSERT INTO family_relationship
+                       (tree_id, parent_id, child_id, relationship_type,
+                        start_year, end_year, created_at)
+                VALUES (%s, %s, %s, 'biological', NULL, NULL, NOW())
+                """,
+                [tree.id, grandparent.id, parent.id],
+            )
+            cursor.execute(
+                """
+                INSERT INTO family_relationship
+                       (tree_id, parent_id, child_id, relationship_type,
+                        start_year, end_year, created_at)
+                VALUES (%s, %s, %s, 'biological', NULL, NULL, NOW())
+                """,
+                [tree.id, parent.id, child.id],
+            )
+
+        # The grandparent is born after their own descendant, the child.
+        with pytest.raises(IntegrityError):
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        """
+                        UPDATE family_person
+                           SET birth_year = 1999, updated_at = NOW()
+                         WHERE id = %s
+                        """,
+                        [grandparent.id],
+                    )
+
+    def test_the_ancestor_rule_holds_when_the_ancestor_link_is_made_last(
+        self, auth, tree
+    ):
+        """The chain is checked however the tree is built up.
+
+        A tree is often filled in from the bottom: the child is linked first
+        and the grandparent is linked afterwards. The rule still holds, because
+        the grandparent is born after their own descendant.
+        """
+        grandparent = make_person(tree, "Grandparent", birth_year=1980)
+        parent = make_person(tree, "Parent", birth_year=1970)
+        child = make_person(tree, "Child", birth_year=1975)
+
+        response = auth.post(
+            "/api/relationships/",
+            {"tree": tree.id, "parent": parent.id, "child": child.id},
+        )
+        assert response.status_code == 201
+
+        response = auth.post(
+            "/api/relationships/",
+            {"tree": tree.id, "parent": grandparent.id, "child": parent.id},
+        )
+        assert response.status_code == 400
+        assert not Relationship.objects.filter(parent=grandparent, child=parent).exists()
+
+
+class TestAddParentPair:
+    """Adding a parent adds a father and a mother who are married to each other."""
+
+    def test_add_parent_creates_a_married_pair(self, auth, tree):
+        child = make_person(tree, "Child")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": child.id,
+                "parents": [
+                    {"full_name": "Unknown father", "gender": "M"},
+                    {"full_name": "Unknown mother", "gender": "F"},
+                ],
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        assert Person.objects.filter(full_name="Unknown father").exists()
+        assert Person.objects.filter(full_name="Unknown mother").exists()
+        # Both parents are linked to the child.
+        assert Relationship.objects.filter(
+            child=child, parent__full_name="Unknown father"
+        ).exists()
+        assert Relationship.objects.filter(
+            child=child, parent__full_name="Unknown mother"
+        ).exists()
+        # The two parents are married to each other, so the family is drawn
+        # with one bus.
+        marriage = Marriage.objects.get(tree=tree)
+        assert {marriage.person_a.full_name, marriage.person_b.full_name} == {
+            "Unknown father",
+            "Unknown mother",
+        }
+
+    def test_add_parent_pair_reports_the_two_parents(self, auth, tree):
+        child = make_person(tree, "Child")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": child.id,
+                "parents": [
+                    {"full_name": "Unknown father", "gender": "M"},
+                    {"full_name": "Unknown mother", "gender": "F"},
+                ],
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        assert len(response.data["relatives"]) == 2
+        assert response.data["merged"] is False
+
+    def test_add_parent_pair_is_only_allowed_for_a_parent(self, auth, tree):
+        person = make_person(tree, "Person")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "child",
+                "anchor_id": person.id,
+                "parents": [
+                    {"full_name": "A", "gender": "M"},
+                    {"full_name": "B", "gender": "F"},
+                ],
+            },
+            format="json",
+        )
+        assert response.status_code == 400
+        assert not Person.objects.filter(full_name="A").exists()
+
+    def test_add_parent_pair_needs_exactly_two_people(self, auth, tree):
+        child = make_person(tree, "Child")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": child.id,
+                "parents": [{"full_name": "Only One", "gender": "M"}],
+            },
+            format="json",
+        )
+        assert response.status_code == 400
+        assert not Person.objects.filter(full_name="Only One").exists()
+
+
+class TestPedigreeMerge:
+    """A parent who is already in the tree is linked, not duplicated."""
+
+    def test_same_name_and_birth_date_links_the_existing_person(self, auth, tree):
+        child = make_person(tree, "Child")
+        existing = make_person(
+            tree, "John Smith", birth_date="1950-05-04", gender="M"
+        )
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": child.id,
+                "new_person": {
+                    "full_name": "John Smith",
+                    "birth_date": "1950-05-04",
+                    "gender": "M",
+                },
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        # No second card was created.
+        assert Person.objects.filter(full_name="John Smith").count() == 1
+        # The existing person is now a parent of the child.
+        assert Relationship.objects.filter(parent=existing, child=child).exists()
+        # The merge is reported, not silent.
+        assert response.data["merged"] is True
+        assert "John Smith" in response.data["message"]
+
+    def test_the_name_is_compared_without_case_or_extra_spaces(self, auth, tree):
+        child = make_person(tree, "Child")
+        existing = make_person(
+            tree, "John Smith", birth_date="1950-05-04", gender="M"
+        )
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": child.id,
+                "new_person": {
+                    "full_name": "  john   SMITH ",
+                    "birth_date": "1950-05-04",
+                    "gender": "M",
+                },
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        assert Person.objects.filter(full_name="John Smith").count() == 1
+        assert Relationship.objects.filter(parent=existing, child=child).exists()
+        assert response.data["merged"] is True
+
+    def test_two_people_with_no_dates_match_on_the_year(self, auth, tree):
+        child = make_person(tree, "Child")
+        existing = make_person(tree, "John Smith", birth_year=1950, gender="M")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": child.id,
+                "new_person": {"full_name": "John Smith", "birth_year": 1950, "gender": "M"},
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        assert Person.objects.filter(full_name="John Smith").count() == 1
+        assert Relationship.objects.filter(parent=existing, child=child).exists()
+        assert response.data["merged"] is True
+
+    def test_a_different_birth_date_is_not_a_match(self, auth, tree):
+        child = make_person(tree, "Child")
+        make_person(tree, "John Smith", birth_date="1950-05-04", gender="M")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": child.id,
+                "new_person": {
+                    "full_name": "John Smith",
+                    "birth_date": "1949-05-04",
+                    "gender": "M",
+                },
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        # A second person is created, because they are two different people.
+        assert Person.objects.filter(full_name="John Smith").count() == 2
+        assert response.data["merged"] is False
+
+    def test_the_same_name_with_no_dates_is_not_a_match(self, auth, tree):
+        child = make_person(tree, "Child")
+        make_person(tree, "John Smith")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": child.id,
+                "new_person": {"full_name": "John Smith"},
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        # With nothing to tell them apart, two people are kept apart.
+        assert Person.objects.filter(full_name="John Smith").count() == 2
+        assert response.data["merged"] is False
+
+    def test_the_anchor_is_never_matched_with_themselves(self, auth, tree):
+        anchor = make_person(tree, "John Smith", birth_year=1950)
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": anchor.id,
+                "new_person": {"full_name": "John Smith", "birth_year": 1950},
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        assert response.data["merged"] is False
+        assert Person.objects.filter(full_name="John Smith").count() == 2
+
+    def test_a_parent_pair_merges_an_existing_parent(self, auth, tree):
+        child = make_person(tree, "Child")
+        existing = make_person(
+            tree, "John Smith", birth_date="1950-05-04", gender="M"
+        )
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": child.id,
+                "parents": [
+                    {
+                        "full_name": "John Smith",
+                        "birth_date": "1950-05-04",
+                        "gender": "M",
+                    },
+                    {"full_name": "Unknown mother", "gender": "F"},
+                ],
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        # The existing father is linked, and only the mother is new.
+        assert Person.objects.filter(full_name="John Smith").count() == 1
+        assert Person.objects.filter(full_name="Unknown mother").count() == 1
+        assert Relationship.objects.filter(parent=existing, child=child).exists()
+        # The merge is reported.
+        assert response.data["merged"] is True
+        assert response.data["merged_names"] == ["John Smith"]
+        # The two parents are still married to each other.
+        marriage = Marriage.objects.get(tree=tree)
+        assert existing in (marriage.person_a, marriage.person_b)
+
+    def test_the_fuzzy_duplicate_report_is_not_used_for_the_merge(self, auth, tree):
+        """A near-miss name is reported as a duplicate but is not merged."""
+        child = make_person(tree, "Child")
+        make_person(tree, "Rahim Uddin", birth_year=1945)
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": child.id,
+                "new_person": {"full_name": "Rahim Udddin", "birth_year": 1945},
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        # The names are not the same, so a second person is created.
+        assert Person.objects.filter(full_name="Rahim Udddin").count() == 1
+        assert Person.objects.filter(full_name="Rahim Uddin").count() == 1
+        assert response.data["merged"] is False
+
+
+class TestNormaliseName:
+    def test_case_and_whitespace_are_ignored(self):
+        from family.merge import normalise_name
+
+        assert normalise_name("  John   Smith ") == "john smith"
+        assert normalise_name("JOHN SMITH") == normalise_name("john smith")
+        assert normalise_name("") == ""
+
+
+class TestAddChildWithCouple:
+    """A child is added with the couple it belongs to."""
+
+    def test_a_child_with_a_partner_is_linked_to_both_parents(self, auth, tree):
+        anchor = make_person(tree, "Anchor")
+        partner = make_person(tree, "Partner")
+        marriage = Marriage.objects.create(
+            tree=tree, person_a=anchor, person_b=partner
+        )
+        assert marriage.pk
+
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "child",
+                "anchor_id": anchor.id,
+                "new_person": {"full_name": "Child"},
+                "shared_parent_id": partner.id,
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        child = Person.objects.get(full_name="Child")
+        assert Relationship.objects.filter(parent=anchor, child=child).exists()
+        assert Relationship.objects.filter(parent=partner, child=child).exists()
+        # The two parents are a couple, so the family is drawn with one bus.
+        assert Marriage.objects.filter(
+            tree=tree, person_a=anchor, person_b=partner
+        ).exists()
+
+    def test_a_child_on_their_own_is_linked_to_one_parent(self, auth, tree):
+        anchor = make_person(tree, "Anchor")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "child",
+                "anchor_id": anchor.id,
+                "new_person": {"full_name": "Child"},
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        child = Person.objects.get(full_name="Child")
+        assert Relationship.objects.filter(parent=anchor, child=child).exists()
+        assert Relationship.objects.filter(parent=anchor, child=child).count() == 1
+
+    def test_a_child_with_an_unknown_other_parent_gets_a_placeholder_couple(
+        self, auth, tree
+    ):
+        anchor = make_person(tree, "Anchor")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "child",
+                "anchor_id": anchor.id,
+                "new_person": {"full_name": "Child"},
+                "new_parents": [
+                    {"full_name": "Unknown father", "gender": "M"},
+                    {"full_name": "Unknown mother", "gender": "F"},
+                ],
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        child = Person.objects.get(full_name="Child")
+        father = Person.objects.get(full_name="Unknown father")
+        mother = Person.objects.get(full_name="Unknown mother")
+        # The child hangs from the placeholder couple.
+        assert Relationship.objects.filter(parent=father, child=child).exists()
+        assert Relationship.objects.filter(parent=mother, child=child).exists()
+        # The placeholders are a couple.
+        assert Marriage.objects.filter(
+            tree=tree, person_a=father, person_b=mother
+        ).exists()
+
+    def test_a_child_with_another_parent_makes_that_parent_a_partner(
+        self, auth, tree
+    ):
+        anchor = make_person(tree, "Anchor")
+        other = make_person(tree, "Other")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "child",
+                "anchor_id": anchor.id,
+                "new_person": {"full_name": "Child"},
+                "shared_parent_id": other.id,
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        child = Person.objects.get(full_name="Child")
+        assert Relationship.objects.filter(parent=other, child=child).exists()
+        # The two parents are a couple.
+        assert Marriage.objects.filter(
+            tree=tree, person_a=anchor, person_b=other
+        ).exists()
+
+    def test_a_partner_can_be_linked_from_the_tree(self, auth, tree):
+        anchor = make_person(tree, "Anchor")
+        partner = make_person(tree, "Partner")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "spouse",
+                "anchor_id": anchor.id,
+                "relative_id": partner.id,
+            },
+            format="json",
+        )
+        assert response.status_code == 201
+        assert Marriage.objects.filter(
+            tree=tree, person_a=anchor, person_b=partner
+        ).exists()
+        assert response.data["merged"] is False

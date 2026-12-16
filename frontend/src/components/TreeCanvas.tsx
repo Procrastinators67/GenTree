@@ -23,8 +23,8 @@ import {
   computeFocusScope,
   computeLayout,
   NODE_HEIGHT,
-  NODE_WIDTH,
 } from "@/lib/layout";
+import { computeRelativesTreeLayout } from "@/lib/relatives-tree-adapter";
 import { useAppStore } from "@/store/useAppStore";
 import type { Person } from "@/lib/types";
 
@@ -112,36 +112,75 @@ function CanvasInner({
     [layoutMode, focusId, visiblePeople, relationships, marriages, viewport],
   );
 
-  const flowNodes = useMemo<Node[]>(
+  // The positions of the people and the connectors of the tree come from the
+  // relatives-tree library. The layout still provides the card sizes, but it
+  // no longer decides where a card sits or how the tree is joined up.
+  const { positions, edges } = useMemo(
     () =>
-      layout.nodes.map((node) => ({
-        id: String(node.id),
-        type: "person",
-        position: { x: node.x, y: node.y },
-        data: {
-          person: node.person,
-          highlighted: highlightedIds?.has(node.id) ?? false,
-          dimmed: pathIds ? !pathIds.has(node.id) : false,
-          onSelect,
-        } satisfies PersonNodeData,
-      })),
-    [layout.nodes, highlightedIds, pathIds, onSelect],
+      computeRelativesTreeLayout({
+        people: visiblePeople,
+        relationships,
+        marriages,
+        focusId,
+        // The connectors are drawn around the cards, so they need to know
+        // how wide each card is.
+        cardWidths: new Map(layout.nodes.map((node) => [node.id, node.width])),
+      }),
+    [visiblePeople, relationships, marriages, focusId, layout.nodes],
   );
 
+  const flowNodes = useMemo<Node[]>(
+    () =>
+      layout.nodes.map((node) => {
+        // The library's position is used when it has one for this person.
+        // A person the library could not place keeps the layout's position,
+        // so no card is ever dropped off the canvas.
+        const position = positions.get(node.id);
+        return {
+          id: String(node.id),
+          type: "person",
+          position: position ? { x: position.x, y: position.y } : { x: node.x, y: node.y },
+          data: {
+            person: node.person,
+            highlighted: highlightedIds?.has(node.id) ?? false,
+            dimmed: pathIds ? !pathIds.has(node.id) : false,
+            onSelect,
+            // The layout's width is the single source of truth for the card
+            // size, so the card and its spacing always agree.
+            width: node.width,
+            // Where the card sits. The card is told about this so it can
+            // travel to its new place when the tree is laid out again.
+            position: position ? { x: position.x, y: position.y } : { x: node.x, y: node.y },
+          } satisfies PersonNodeData,
+          // The layout knows the card size, so React Flow can place the edges
+          // straight away instead of waiting for a measurement pass.
+          width: node.width,
+          height: NODE_HEIGHT,
+        };
+      }),
+    [layout.nodes, positions, highlightedIds, pathIds, onSelect],
+  );
+
+  // The connectors of the tree come from the relatives-tree library too. The
+  // edges keep the ids they have always had, so the path finder, the search
+  // and the highlighting are unaffected.
   const flowEdges = useMemo<Edge[]>(
     () =>
-      layout.edges.map((edge) => ({
+      edges.map((edge) => ({
         id: edge.id,
         source: String(edge.source),
         target: String(edge.target),
         type: "person",
+        sourceHandle: edge.sourceHandle,
+        targetHandle: edge.targetHandle,
         data: {
           kind: edge.kind,
           relationshipType: edge.relationshipType,
           highlighted: pathIds?.has(edge.source) && pathIds?.has(edge.target),
+          paths: edge.paths,
         } satisfies PersonEdgeData,
       })),
-    [layout.edges, pathIds],
+    [edges, pathIds],
   );
 
   /** Re-centre the viewport when the layout changes. */
@@ -158,11 +197,16 @@ function CanvasInner({
     if (focusId === null) return;
     const node = layout.nodes.find((n) => n.id === focusId);
     if (!node) return;
-    setCenter(node.x + NODE_WIDTH / 2, node.y + NODE_HEIGHT / 2, {
+    // The person is centred on where the card actually sits, which is the
+    // position the library gave it.
+    const position = positions.get(focusId);
+    const x = position ? position.x : node.x;
+    const y = position ? position.y : node.y;
+    setCenter(x + node.width / 2, y + NODE_HEIGHT / 2, {
       zoom: 1.1,
       duration: 500,
     });
-  }, [focusId, layout.nodes, setCenter]);
+  }, [focusId, layout.nodes, positions, setCenter]);
 
   const handleNodeDoubleClick = useCallback(
     (_event: React.MouseEvent, node: Node) => {

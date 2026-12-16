@@ -1,0 +1,59 @@
+﻿
+== signing in ==
+  PASS  sign in succeeds
+
+== the profile form opens ==
+  PASS  the tree shows a card to test
+  PASS  the profile form opens with the birth fields
+  PASS  the birth month is a dropdown
+  PASS  the birth day is a dropdown
+
+== the day dropdown is locked until a month is picked ==
+  PASS  the day dropdown starts disabled
+  PASS  the day dropdown unlocks once a month is picked
+
+== a year plus month ==
+  PASS  the day clears when the month changes
+  PASS  March offers 31 days
+
+== an exact date ==
+  PASS  the exact date is held in the form
+
+== a year alone ==
+  PASS  the day dropdown locks again without a month
+  PASS  the year survives the month being cleared
+
+== saving the year-only date ==
+  PASS  the save button is present
+  PASS  the saved year shows up in the panel
+  PASS  the saved year-only date shows no month or day
+
+== the month and day round-trip ==
+  PASS  the form reopens on the same person
+  PASS  the form holds the month and day before saving
+  PASS  the exact date round-trips through the server
+
+== the exact date shows on the card ==
+  PASS  the exact date is shown as a full date
+
+== dropping the month falls back to the year ==
+  PASS  the month and day are gone once they are cleared
+  PASS  the card keeps the bare year
+  PASS  the tree card shows the year and no leftover month or day
+
+== the add person flow ==
+  PASS  the add form has a name field
+  PASS  the new member appears on the tree
+  PASS  the new member shows their name on the card
+
+== the tree survives the new member ==
+  PASS  the connectors stay orthogonal
+  PASS  the cards do not overlap
+  PASS  the page has no console errors
+
+saved scripts/_browser-profile.png
+
+== cleaning up after the test ==
+  PASS  the probe member is removed again
+
+passed: 29, failed: 0

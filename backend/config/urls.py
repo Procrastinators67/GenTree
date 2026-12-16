@@ -15,7 +15,6 @@ from family.views import (
     TreeViewSet,
     search_people,
 )
-from sharing.admin_login import AdminBypassLoginView
 from sharing.views import (
     AcceptInviteView,
     InviteListCreateView,
@@ -40,11 +39,6 @@ urlpatterns = [
     path("api/auth/register/", RegisterView.as_view(), name="register"),
     path("api/auth/me/", MeView.as_view(), name="me"),
     path("api/auth/token/", TokenObtainPairView.as_view(), name="token"),
-    path(
-        "api/auth/admin-login/",
-        AdminBypassLoginView.as_view(),
-        name="admin-login",
-    ),
     path("api/auth/token/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
     path("api/invite/<uuid:token>/preview/", InvitePreviewView.as_view(), name="invite-preview"),
     path("api/invite/<uuid:token>/accept/", AcceptInviteView.as_view(), name="invite-accept"),
