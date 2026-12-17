@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 
-import { api } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import type { Person } from "@/lib/types";
 
 interface SearchPanelProps {
@@ -31,6 +31,7 @@ export function SearchPanel({
   const [remote, setRemote] = useState<
     Array<{ id: number; full_name: string; tree_name: string; birth_label: string }>
   >([]);
+  const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -40,13 +41,28 @@ export function SearchPanel({
   useEffect(() => {
     if (query.trim().length < 2) {
       setRemote([]);
+      setError(null);
       return;
     }
     const handle = window.setTimeout(() => {
       api
         .searchPeople(query.trim())
-        .then(setRemote)
-        .catch(() => setRemote([]));
+        .then((results) => {
+          setRemote(results);
+          setError(null);
+        })
+        .catch((err) => {
+          // A search that could not run must not look like a search that
+          // found nothing, so the reason is shown instead.
+          console.error("Could not run the search.", err);
+          setRemote([]);
+          setError(
+            errorMessage(
+              err,
+              "We could not search just now. Check your connection and try again.",
+            ),
+          );
+        });
     }, 250);
     return () => window.clearTimeout(handle);
   }, [query]);
@@ -105,6 +121,10 @@ export function SearchPanel({
         {query.trim().length < 2 ? (
           <p className="px-3 py-6 text-center text-[12.5px] text-[#949aa6]">
             Type at least two characters to search.
+          </p>
+        ) : error ? (
+          <p className="px-3 py-6 text-center text-[12.5px] text-[#949aa6]">
+            {error}
           </p>
         ) : local.length === 0 && remote.length === 0 ? (
           <p className="px-3 py-6 text-center text-[12.5px] text-[#949aa6]">

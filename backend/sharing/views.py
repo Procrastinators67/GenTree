@@ -56,13 +56,11 @@ class AcceptInviteView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, token):
-        try:
-            invite = redeem_invite(request.user, token)
-        except Exception:
-            return Response(
-                {"detail": "This invite link is invalid or has expired."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+        # `redeem_invite` raises `NotFound` for a link that does not exist and
+        # `PermissionDenied` for one that has expired or been revoked. Both are
+        # handled by the framework, so the status code matches the cause
+        # instead of every failure looking like a permission problem.
+        invite = redeem_invite(request.user, token)
         return Response(
             {
                 "tree": {"id": invite.tree_id, "name": invite.tree.name},

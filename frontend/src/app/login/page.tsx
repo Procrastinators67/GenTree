@@ -3,7 +3,14 @@
 import { motion } from "motion/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError, clearTokens, ensureTestSession, isUnifiedUserEnabled, setTokens } from "@/lib/api";
+import {
+  api,
+  clearTokens,
+  ensureTestSession,
+  errorMessage,
+  isUnifiedUserEnabled,
+  setTokens,
+} from "@/lib/api";
 import { useAppStore } from "@/store/useAppStore";
 import { BrandMark, BrandWordmark } from "@/components/BrandLogo";
 
@@ -83,11 +90,10 @@ export default function LoginPage() {
       router.push("/tree");
     } catch (err) {
       setError(
-        err instanceof ApiError
-          ? err.message
-          : err instanceof Error
-            ? err.message
-            : "Something went wrong. Try again.",
+        errorMessage(
+          err,
+          "We could not sign you in. Check your username and password and try again.",
+        ),
       );
     } finally {
       setBusy(false);

@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { api, ApiError } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import { BrandMark } from "@/components/BrandLogo";
 import { useAppStore } from "@/store/useAppStore";
 
@@ -39,9 +39,15 @@ export default function InvitePage() {
           setStatus("ready");
         }
       })
-      .catch(() => {
+      .catch((err) => {
+        console.error("Could not check the invite link.", err);
         setStatus("error");
-        setMessage("This invite link is not valid.");
+        setMessage(
+          errorMessage(
+            err,
+            "We could not check this invite link. Check your connection and try again.",
+          ),
+        );
       });
   }, [params]);
 
@@ -53,7 +59,10 @@ export default function InvitePage() {
     } catch (err) {
       setStatus("error");
       setMessage(
-        err instanceof ApiError ? err.message : "Could not accept this invite.",
+        errorMessage(
+          err,
+          "We could not accept this invite. The link may have expired. Ask for a new one and try again.",
+        ),
       );
     }
   }

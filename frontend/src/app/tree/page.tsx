@@ -23,7 +23,14 @@ import { ProfilePanel } from "@/components/ProfilePanel";
 import { SearchPanel } from "@/components/SearchPanel";
 import { SharePanel } from "@/components/SharePanel";
 import { TreeCanvas } from "@/components/TreeCanvas";
-import { api, ApiError, clearTokens, ensureTestSession, isUnifiedUserEnabled } from "@/lib/api";
+import {
+  api,
+  ApiError,
+  clearTokens,
+  ensureTestSession,
+  errorMessage,
+  isUnifiedUserEnabled,
+} from "@/lib/api";
 import type {
   LayoutMode,
   Marriage,
@@ -113,7 +120,14 @@ export default function TreePage() {
           setActiveTree(data.length > 0 ? data[0].id : null);
         }
       })
-      .catch(() => setError("Could not load your trees."));
+      .catch((err) =>
+        setError(
+          errorMessage(
+            err,
+            "We could not load your trees. Check your connection and try again.",
+          ),
+        ),
+      );
     // The current selection is read from the store inside the callback
     // rather than from this closure, so `activeTreeId` is not a dependency
     // here: including it would re-fetch the profile and the tree list on
@@ -134,7 +148,10 @@ export default function TreePage() {
       setMarriages(graph.marriages);
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Could not load the tree data.",
+        errorMessage(
+          err,
+          "We could not load this tree. Check your connection and try again.",
+        ),
       );
     } finally {
       setLoading(false);
@@ -181,7 +198,10 @@ export default function TreePage() {
         if (cancelled) return;
         setPathResultIds(result.found ? new Set(result.path) : new Set());
       })
-      .catch(() => {
+      .catch((err) => {
+        // The panel shows its own message. The reason is kept in the console
+        // so a developer can still tell a dead server from a bad query.
+        console.error("Could not compute the relationship path.", err);
         if (!cancelled) setPathResultIds(new Set());
       });
     return () => {
@@ -210,7 +230,12 @@ export default function TreePage() {
       setShowAddPerson(false);
       await loadGraph(treeId);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not add the person.");
+      setError(
+        errorMessage(
+          err,
+          "We could not add this person. Please check the name and try again.",
+        ),
+      );
     } finally {
       setCreating(false);
     }

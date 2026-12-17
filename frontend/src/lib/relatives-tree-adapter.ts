@@ -841,7 +841,10 @@ function calcLibraryTree(
       rootId: String(rootId),
       placeholders: false,
     }) as unknown as LibraryTree;
-  } catch {
+  } catch (err) {
+    // The layout cannot be built from this data. The reason is kept in the
+    // console, because there is nowhere in the interface to show it.
+    console.error("Could not build the tree layout from this data.", err);
     return null;
   }
 }

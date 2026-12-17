@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { CalendarHeart, X } from "lucide-react";
 
-import { api } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import type { Digest } from "@/lib/types";
 
 interface DigestPanelProps {
@@ -21,16 +21,27 @@ const KIND_LABELS: Record<string, string> = {
 
 export function DigestPanel({ treeId, onClose }: DigestPanelProps) {
   const [digest, setDigest] = useState<Digest | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    setError(null);
     api
       .digest(treeId)
       .then((data) => {
         if (!cancelled) setDigest(data);
       })
-      .catch(() => {
-        if (!cancelled) setDigest({ today: "", entries: [] });
+      .catch((err) => {
+        console.error("Could not load the digest.", err);
+        if (!cancelled) {
+          setDigest(null);
+          setError(
+            errorMessage(
+              err,
+              "We could not load this digest. Check your connection and try again.",
+            ),
+          );
+        }
       });
     return () => {
       cancelled = true;
@@ -61,7 +72,14 @@ export function DigestPanel({ treeId, onClose }: DigestPanelProps) {
       </header>
 
       <div className="px-4 py-4">
-        {!digest ? (
+        {error ? (
+          <div className="rounded-xl border border-dashed border-[#e3e5e9] px-4 py-8 text-center">
+            <p className="text-[13px] font-medium text-[#4b5563]">
+              We could not load this digest
+            </p>
+            <p className="mt-1 text-[12px] text-[#949aa6]">{error}</p>
+          </div>
+        ) : !digest ? (
           <p className="text-[12.5px] text-[#949aa6]">Loading…</p>
         ) : digest.entries.length === 0 ? (
           <div className="rounded-xl border border-dashed border-[#e3e5e9] px-4 py-8 text-center">

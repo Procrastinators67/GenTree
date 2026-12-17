@@ -549,6 +549,140 @@ class TestSharingAndPermissions:
         assert "token" in response.data
 
 
+class TestAddRelativeStatusCodes:
+    """The status code must match the cause of the failure.
+
+    A bad request has to answer 400, a missing person 404 and a permission
+    failure 403. When a cause was answered with the wrong status, the
+    interface could not tell a typo from a missing tree, so the person was
+    told the wrong thing.
+    """
+
+    def test_an_unknown_relation_is_a_bad_request(self, auth, tree):
+        child = make_person(tree, "Child")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "cousin",
+                "anchor_id": child.id,
+                "new_person": {"full_name": "Someone"},
+            },
+            format="json",
+        )
+        assert response.status_code == 400
+        assert "detail" in response.data
+
+    def test_a_missing_anchor_is_not_found(self, auth, tree):
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": 999999,
+                "new_person": {"full_name": "Father"},
+            },
+            format="json",
+        )
+        assert response.status_code == 404
+
+    def test_a_missing_relative_is_not_found(self, auth, tree):
+        child = make_person(tree, "Child")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": child.id,
+                "relative_id": 999999,
+            },
+            format="json",
+        )
+        assert response.status_code == 404
+
+    def test_details_that_are_not_a_set_of_fields_are_a_bad_request(
+        self, auth, tree
+    ):
+        # A string where the details belong used to crash the server and
+        # answer with a 500 page.
+        child = make_person(tree, "Child")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "child",
+                "anchor_id": child.id,
+                "new_person": "Father",
+            },
+            format="json",
+        )
+        assert response.status_code == 400
+
+    def test_a_field_that_does_not_exist_is_a_bad_request(self, auth, tree):
+        # An unknown field used to reach the model and crash it, answering
+        # with a 500 page instead of naming the field.
+        child = make_person(tree, "Child")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "child",
+                "anchor_id": child.id,
+                "new_person": {"full_name": "Son", "not_a_field": "boom"},
+            },
+            format="json",
+        )
+        assert response.status_code == 400
+
+    def test_an_unknown_field_in_a_parent_pair_is_a_bad_request(
+        self, auth, tree
+    ):
+        child = make_person(tree, "Child")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": child.id,
+                "parents": [
+                    {"full_name": "Father", "not_a_field": "boom"},
+                    {"full_name": "Mother"},
+                ],
+            },
+            format="json",
+        )
+        assert response.status_code == 400
+
+    def test_parents_that_are_not_two_sets_of_details_are_a_bad_request(
+        self, auth, tree
+    ):
+        child = make_person(tree, "Child")
+        response = auth.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": child.id,
+                "parents": ["Father", "Mother"],
+            },
+            format="json",
+        )
+        assert response.status_code == 400
+
+    def test_a_viewer_may_not_add_a_relative(self, api, tree, django_user_model):
+        viewer = django_user_model.objects.create_user(
+            username="viewer", email="v@example.com", password="ViewerPass123!"
+        )
+        Membership.objects.create(
+            tree=tree, user=viewer, role=MembershipRole.VIEWER
+        )
+        child = make_person(tree, "Child")
+        api.force_authenticate(user=viewer)
+        response = api.post(
+            f"/api/trees/{tree.id}/add-relative/",
+            {
+                "relation": "parent",
+                "anchor_id": child.id,
+                "new_person": {"full_name": "Father"},
+            },
+            format="json",
+        )
+        assert response.status_code == 403
+
+
 class TestDuplicateDetection:
     def test_similar_names_flagged(self, auth, tree):
         make_person(tree, "Rahim Uddin", birth_year=1945)

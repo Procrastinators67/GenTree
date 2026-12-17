@@ -1,5 +1,5 @@
 """Permission helpers for tree access and branch-scoped editing."""
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import NotFound, PermissionDenied
 
 from sharing.models import InviteLink, Membership, MembershipRole
 
@@ -133,10 +133,15 @@ def require_branch_edit(user, tree, person) -> None:
 
 
 def redeem_invite(user, token) -> InviteLink:
-    """Consume an invite link and grant the matching membership."""
+    """Consume an invite link and grant the matching membership.
+
+    A link that does not exist raises `NotFound`, so the caller answers 404.
+    A link that exists but can no longer be used raises `PermissionDenied`,
+    so the caller answers 403.
+    """
     invite = InviteLink.objects.select_related("tree").filter(token=token).first()
     if invite is None:
-        raise PermissionDenied("This invite link is not valid.")
+        raise NotFound("This invite link does not exist.")
     if not invite.is_usable:
         raise PermissionDenied("This invite link has expired or been revoked.")
 

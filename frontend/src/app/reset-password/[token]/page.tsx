@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { api, ApiError } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import { BrandMark } from "@/components/BrandLogo";
 
 type Status = "loading" | "ready" | "invalid" | "done";
@@ -36,7 +36,11 @@ export default function ResetPasswordPage() {
         setEmail(data.email ?? null);
         setStatus("ready");
       })
-      .catch(() => {
+      .catch((err) => {
+        // A link that cannot be checked is shown as unavailable, but the
+        // reason is kept in the console so a dead server is not mistaken
+        // for an expired link.
+        console.error("Could not check the reset link.", err);
         setStatus("invalid");
       });
   }, [token]);
@@ -56,9 +60,10 @@ export default function ResetPasswordPage() {
       setStatus("done");
     } catch (err) {
       setError(
-        err instanceof ApiError
-          ? err.message
-          : "Could not change your password. Please try again.",
+        errorMessage(
+          err,
+          "We could not change your password. Please try again, or ask for a new reset link.",
+        ),
       );
     } finally {
       setBusy(false);

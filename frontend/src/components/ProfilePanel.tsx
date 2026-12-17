@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { X, Plus, Heart, Trash2, ChevronDown } from "lucide-react";
 
-import { api, ApiError } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import {
   CHILD_OPTIONS,
   describePerson,
@@ -149,7 +149,10 @@ export function ProfilePanel({
       .then((data) => {
         if (!cancelled) setEvents(data);
       })
-      .catch(() => {
+      .catch((err) => {
+        // The list is simply empty when it cannot be loaded. The reason is
+        // kept in the console so it is not lost.
+        console.error("Could not load the life events for this person.", err);
         if (!cancelled) setEvents([]);
       });
     return () => {
@@ -177,7 +180,10 @@ export function ProfilePanel({
       onChanged();
     } catch (err) {
       setError(
-        err instanceof ApiError ? err.message : "Could not save changes.",
+        errorMessage(
+          err,
+          "We could not save your changes. Please check the details and try again.",
+        ),
       );
     } finally {
       setSaving(false);
@@ -224,7 +230,12 @@ export function ProfilePanel({
 
       onChanged();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not add relative.");
+      setError(
+        errorMessage(
+          err,
+          "We could not add this relative. The name may already be taken, or the dates may not make sense.",
+        ),
+      );
     } finally {
       setSaving(false);
     }
@@ -350,7 +361,12 @@ export function ProfilePanel({
       onChanged();
       onClose();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not delete person.");
+      setError(
+        errorMessage(
+          err,
+          "We could not delete this person. Please try again.",
+        ),
+      );
       setSaving(false);
     }
   }
@@ -359,8 +375,13 @@ export function ProfilePanel({
     try {
       await api.toggleCollapse(person.id);
       onChanged();
-    } catch {
-      setError("Could not toggle collapse.");
+    } catch (err) {
+      setError(
+        errorMessage(
+          err,
+          "We could not collapse this branch. Please try again.",
+        ),
+      );
     }
   }
 

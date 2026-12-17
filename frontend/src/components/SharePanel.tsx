@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { Copy, Link2, Shield, UserPlus, X } from "lucide-react";
 
-import { api, ApiError } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import type { Invite, Member, Person } from "@/lib/types";
 
 interface SharePanelProps {
@@ -33,8 +33,13 @@ export function SharePanel({ treeId, people, isOwner, onClose }: SharePanelProps
       ]);
       setMembers(memberData);
       setInvites(inviteData);
-    } catch {
-      setError("Could not load sharing settings.");
+    } catch (err) {
+      setError(
+        errorMessage(
+          err,
+          "We could not load the sharing settings. Check your connection and try again.",
+        ),
+      );
     }
   }, [treeId]);
 
@@ -51,7 +56,12 @@ export function SharePanel({ treeId, people, isOwner, onClose }: SharePanelProps
       });
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not create invite.");
+      setError(
+        errorMessage(
+          err,
+          "We could not create the invite link. Please try again.",
+        ),
+      );
     }
   }
 
@@ -61,7 +71,8 @@ export function SharePanel({ treeId, people, isOwner, onClose }: SharePanelProps
       await navigator.clipboard.writeText(url);
       setCopied(token);
       window.setTimeout(() => setCopied(null), 1800);
-    } catch {
+    } catch (err) {
+      console.error("Could not copy the invite link to the clipboard.", err);
       setError("Could not copy to the clipboard.");
     }
   }
@@ -77,7 +88,12 @@ export function SharePanel({ treeId, people, isOwner, onClose }: SharePanelProps
       setAddUsername("");
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not add member.");
+      setError(
+        errorMessage(
+          err,
+          "We could not add this member. Check that the username exists and try again.",
+        ),
+      );
     }
   }
 
@@ -86,7 +102,12 @@ export function SharePanel({ treeId, people, isOwner, onClose }: SharePanelProps
       await api.removeMember(treeId, id);
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not remove member.");
+      setError(
+        errorMessage(
+          err,
+          "We could not remove this member. Please try again.",
+        ),
+      );
     }
   }
 
@@ -95,7 +116,12 @@ export function SharePanel({ treeId, people, isOwner, onClose }: SharePanelProps
       await api.revokeInvite(treeId, id);
       await load();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not revoke invite.");
+      setError(
+        errorMessage(
+          err,
+          "We could not revoke this invite link. Please try again.",
+        ),
+      );
     }
   }
 

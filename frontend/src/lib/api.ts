@@ -103,21 +103,75 @@ export class ApiError extends Error {
   }
 }
 
-async function refreshAccessToken(): Promise<boolean> {
+/**
+ * A request that never reached the server.
+ *
+ * `status` is 0, because no status code ever arrived: the browser could not
+ * open the connection, so the server was down, the address was wrong, or the
+ * request was blocked.
+ */
+export class NetworkError extends ApiError {
+  constructor(message: string, payload?: unknown) {
+    super(0, message, payload);
+    this.name = "NetworkError";
+  }
+}
+
+/** The message shown when the server could not be reached at all. */
+export const NETWORK_ERROR_MESSAGE =
+  "We could not reach the server. Check that it is running, then try again.";
+
+/**
+ * The message shown when a session has run out and cannot be renewed.
+ */
+export const SESSION_EXPIRED_MESSAGE =
+  "Your session has expired. Please sign in again.";
+
+/**
+ * Why a token refresh did not work.
+ *
+ * The two cases need different messages: a missing refresh token means the
+ * session was never stored, while a rejected one means the stored session has
+ * expired and must be replaced.
+ */
+export type RefreshFailure = "no-token" | "rejected" | "network";
+
+/**
+ * Try to renew the access token.
+ *
+ * Reports whether the token was renewed, and when it was not, why. The
+ * reason matters: a missing refresh token means the session was never
+ * stored, while a rejected one means the stored session has expired.
+ */
+export async function refreshAccessToken(): Promise<
+  { ok: true } | { ok: false; reason: RefreshFailure }
+> {
   const refresh = getRefreshToken();
-  if (!refresh) return false;
+  if (!refresh) return { ok: false, reason: "no-token" };
   try {
     const response = await fetch(`${getApiBase()}/api/auth/token/refresh/`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refresh }),
     });
-    if (!response.ok) return false;
-    const data = (await response.json()) as { access: string };
+    if (!response.ok) {
+      // The stored refresh token is no longer accepted, so the session is
+      // over and the user has to sign in again.
+      console.error(
+        `Token refresh rejected with status ${response.status}.`,
+      );
+      return { ok: false, reason: "rejected" };
+    }
+    const data = (await response.json()) as { access?: string };
+    if (!data.access) {
+      console.error("Token refresh answered without an access token.");
+      return { ok: false, reason: "rejected" };
+    }
     setTokens(data.access);
-    return true;
-  } catch {
-    return false;
+    return { ok: true };
+  } catch (err) {
+    console.error("Token refresh could not reach the server.", err);
+    return { ok: false, reason: "network" };
   }
 }
 
@@ -160,14 +214,27 @@ export async function apiRequest<T>(
     if (!isApiUrlConfigured()) {
       throw new ApiError(0, getApiBaseErrorMessage(), null);
     }
-    throw err;
+    // The request never reached the server, so there is no status code to
+    // report. Say so plainly instead of letting "Failed to fetch" reach the
+    // person, and keep the original error for the console.
+    console.error(`Request to ${path} could not reach the server.`, err);
+    throw new NetworkError(NETWORK_ERROR_MESSAGE, err);
   }
 
   if (response.status === 401 && auth && !_retry) {
     const refreshed = await refreshAccessToken();
-    if (refreshed) {
+    if (refreshed.ok) {
       return apiRequest<T>(path, { ...options, _retry: true });
     }
+    // The session could not be renewed. The 401 that came back was not a
+    // permission problem but an expired session, so say that instead.
+    console.error(
+      `Session could not be renewed for ${path}: ${refreshed.reason}.`,
+    );
+    if (refreshed.reason === "network") {
+      throw new NetworkError(NETWORK_ERROR_MESSAGE, null);
+    }
+    throw new ApiError(401, SESSION_EXPIRED_MESSAGE, null);
   }
 
   if (response.status === 204) {
@@ -180,13 +247,26 @@ export async function apiRequest<T>(
     try {
       data = JSON.parse(text);
     } catch {
-      data = text;
+      // The body is not JSON. Django's own error page is HTML, and it must
+      // never be shown to the person, so it is kept only for the console.
+      console.error(
+        `Request to ${path} answered with a non-JSON body (status ${response.status}).`,
+        text.slice(0, 500),
+      );
+      data = null;
     }
   }
 
   if (!response.ok) {
     const message = extractErrorMessage(data, response.status);
     throw new ApiError(response.status, message, data);
+  }
+
+  // A successful response with a body that was not JSON is not usable data.
+  if (data === null && text) {
+    console.error(
+      `Request to ${path} answered with an unreadable body (status ${response.status}).`,
+    );
   }
 
   return data as T;
@@ -200,20 +280,45 @@ export async function apiRequest<T>(
  *   - `{"username": ["This username is taken."]}` for field validation,
  *   - `["...errors..."]` for a bare list.
  * All of them are flattened to a single readable line.
+ *
+ * When the body carries nothing a person can act on, the status code
+ * decides the message, so a bare "something went wrong" is never shown.
  */
 export function extractErrorMessage(data: unknown, status: number): string {
-  const fallback = `Request failed with status ${status}`;
+  // A string body is either plain text or an HTML error page. An HTML page
+  // is never shown, because it is a wall of markup the person cannot use.
+  if (typeof data === "string") {
+    const text = data.trim();
+    if (!text.startsWith("<")) return text;
+    console.error(
+      `The server answered with an HTML error page (status ${status}).`,
+    );
+    return statusFallbackMessage(status);
+  }
 
-  if (typeof data === "string" && data.trim()) return data;
-  if (!data || typeof data !== "object") return fallback;
+  if (!data || typeof data !== "object") {
+    return statusFallbackMessage(status);
+  }
 
   // `{"detail": "..."}` - the general form.
   if ("detail" in data) {
     const detail = (data as { detail: unknown }).detail;
-    if (typeof detail === "string" && detail.trim()) return detail;
+    if (typeof detail === "string" && detail.trim()) return detail.trim();
+    // `{"detail": ["..."]}` - the general form with several lines.
+    if (Array.isArray(detail)) {
+      const joined = detail
+        .filter((item): item is string => typeof item === "string")
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .join(" ");
+      if (joined) return joined;
+    }
   }
 
   // `{"field": ["message", ...]}` - field level validation errors.
+  //
+  // A bare list of messages is handled here too: its entries are read with
+  // their index as the key, and the messages are joined the same way.
   const parts: string[] = [];
   for (const [field, value] of Object.entries(data as Record<string, unknown>)) {
     if (field === "detail") continue;
@@ -226,6 +331,49 @@ export function extractErrorMessage(data: unknown, status: number): string {
   }
   if (parts.length > 0) return parts.join(" ");
 
+  return statusFallbackMessage(status);
+}
+
+/**
+ * The message to show when the server did not send anything a person can
+ * act on.
+ *
+ * The status code is the only signal left, so it decides the wording. Each
+ * message says what happened and what to do next.
+ */
+export function statusFallbackMessage(status: number): string {
+  if (status === 400) {
+    return "Those details do not look right. Please check them and try again.";
+  }
+  if (status === 401) return SESSION_EXPIRED_MESSAGE;
+  if (status === 403) return "You do not have permission to do that.";
+  if (status === 404) return "We could not find what you were looking for.";
+  if (status === 409) {
+    return "That conflicts with something that already exists.";
+  }
+  if (status === 413) return "That file is too large.";
+  if (status === 429) {
+    return "Too many attempts. Please wait a moment and try again.";
+  }
+  if (status >= 500) {
+    return "Something went wrong on our end. Your work was not saved. Please try again.";
+  }
+  return "We could not complete that request. Please try again.";
+}
+
+/**
+ * The message to show for anything that was thrown.
+ *
+ * `ApiError` and `NetworkError` already carry a message a person can act
+ * on. Anything else is a bug rather than a failure the server reported, so
+ * the technical detail goes to the console and the person gets a plain
+ * message.
+ */
+export function errorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) return err.message;
+  // Anything else is a bug rather than a failure the server reported, so the
+  // technical detail goes to the console and the person gets a plain message.
+  console.error("Unexpected error while talking to the API.", err);
   return fallback;
 }
 

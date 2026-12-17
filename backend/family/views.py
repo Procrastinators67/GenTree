@@ -143,7 +143,7 @@ class TreeViewSet(viewsets.ModelViewSet):
         relation = request.data.get("relation")
         anchor_id = request.data.get("anchor_id")
         relative_id = request.data.get("relative_id")
-        new_person = request.data.get("new_person") or {}
+        new_person = request.data.get("new_person")
         parents = request.data.get("parents") or None
         relationship_type = request.data.get(
             "relationship_type", RelationshipType.BIOLOGICAL
@@ -153,6 +153,16 @@ class TreeViewSet(viewsets.ModelViewSet):
         if relation not in {"parent", "child", "sibling", "spouse"}:
             return Response(
                 {"detail": "relation must be parent, child, sibling or spouse."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # The details of a new relative have to be a set of fields. Anything
+        # else is a bad request, not a server error.
+        if new_person is None:
+            new_person = {}
+        elif not isinstance(new_person, dict):
+            return Response(
+                {"detail": "new_person must hold the details of the new relative."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -173,6 +183,13 @@ class TreeViewSet(viewsets.ModelViewSet):
             if not isinstance(parents, list) or len(parents) != 2:
                 return Response(
                     {"detail": "parents must hold exactly two people."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            # Each parent is a set of details. A string or a number in the
+            # list is a bad request, not a server error.
+            if not all(isinstance(parent, dict) for parent in parents):
+                return Response(
+                    {"detail": "Each parent must hold the details of that person."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
             return self._add_parent_pair(
@@ -214,7 +231,7 @@ class TreeViewSet(viewsets.ModelViewSet):
                 # The birth order is checked before the person is created, so a
                 # rejected request does not leave an orphan person behind.
                 self._check_new_relative_birth_order(relation, anchor, new_person)
-                relative = Person.objects.create(tree=tree, **new_person)
+                relative = self._create_person(tree, new_person)
 
         if relation == "parent":
             check_child_born_after_parent(relative, anchor)
@@ -307,6 +324,36 @@ class TreeViewSet(viewsets.ModelViewSet):
             status=status.HTTP_201_CREATED,
         )
 
+    def _create_person(self, tree, details):
+        """Create a person from the details a client sent.
+
+        The details go through the person serializer, so a value the model
+        cannot hold is answered with a 400 that names the field. Creating
+        the row directly would raise an unhandled error and answer with a
+        500 page instead.
+
+        A field that does not exist is refused as well. The serializer
+        ignores such a field, which would quietly lose it, so it is named
+        here instead.
+        """
+        payload = dict(details)
+        payload.pop("tree", None)
+        known = set(PersonSerializer().fields.keys())
+        unknown = sorted(name for name in payload if name not in known)
+        if unknown:
+            raise serializers.ValidationError(
+                {
+                    name: (
+                        "This is not a field of a person. "
+                        "Check the name and try again."
+                    )
+                    for name in unknown
+                }
+            )
+        serializer = PersonSerializer(data=payload, partial=True)
+        serializer.is_valid(raise_exception=True)
+        return serializer.save(tree=tree)
+
     def _resolve_or_create_parent(self, tree, anchor, details):
         """Link the parent that is already in the tree, or create a new one.
 
@@ -344,7 +391,7 @@ class TreeViewSet(viewsets.ModelViewSet):
             return existing, True
 
         self._check_new_relative_birth_order("parent", anchor, details)
-        created = Person.objects.create(tree=tree, **details)
+        created = self._create_person(tree, details)
         return created, False
 
     def _resolve_child_partner(
@@ -387,8 +434,8 @@ class TreeViewSet(viewsets.ModelViewSet):
                     if not entry.get("full_name"):
                         entry["full_name"] = f"Unknown {gender == 'M' and 'father' or 'mother'}"
 
-                father = Person.objects.create(tree=tree, **details[0])
-                mother = Person.objects.create(tree=tree, **details[1])
+                father = self._create_person(tree, details[0])
+                mother = self._create_person(tree, details[1])
                 for parent in (father, mother):
                     Relationship.objects.get_or_create(
                         tree=tree,

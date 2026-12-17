@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { Route, X } from "lucide-react";
 
-import { api, ApiError } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import type { KinshipResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -39,7 +39,12 @@ export function PathFinderPanel({
       const data = await api.findPath(treeId, from, to);
       setResult(data);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not compute the path.");
+      setError(
+        errorMessage(
+          err,
+          "We could not work out the relationship between these two people. Please try again.",
+        ),
+      );
       setResult(null);
     } finally {
       setLoading(false);
