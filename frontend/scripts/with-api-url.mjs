@@ -38,6 +38,29 @@ function fromWrangler() {
   }
 }
 
+/**
+ * Read the testing-mode switches from `frontend/testing.flags.json`.
+ *
+ * The sign-in / sign-up forms are switched off while the app is being
+ * tested. That switch used to live only in `frontend/.env.local`, which is
+ * not committed, so a deployment built on another machine silently fell
+ * back to the normal forms. The flags live in a committed file instead, so
+ * the state of the app is visible in a diff and travels with the code.
+ *
+ * The file is JSON with a few "//" comment keys, so it is read as text and
+ * the comment keys are stripped before parsing.
+ */
+function readTestingFlags() {
+  try {
+    const raw = readFileSync(join(root, "testing.flags.json"), "utf8");
+    const withoutComments = raw.replace(/^\s*"\/\/.*$/gm, "");
+    const parsed = JSON.parse(withoutComments);
+    return typeof parsed?.unifiedUser === "boolean" ? parsed.unifiedUser : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 const argv = process.argv.slice(2);
 const useLocal = argv.includes("--local");
 const rest = argv.filter((arg) => arg !== "--local");
@@ -76,21 +99,41 @@ if (!command) {
   process.exit(1);
 }
 
+// The testing-mode switch comes from the committed `testing.flags.json`, so
+// it is the same on every machine and it travels with the code. An explicit
+// environment value still wins, which is handy for a one-off build with the
+// normal sign-in forms.
+const unifiedUserFlag = readTestingFlags();
+const unifiedUserFromEnv = process.env.NEXT_PUBLIC_UNIFIED_USER?.trim();
+const unifiedUser =
+  unifiedUserFromEnv !== undefined && unifiedUserFromEnv !== ""
+    ? unifiedUserFromEnv === "1"
+    : unifiedUserFlag;
+
 const result = spawnSync(command, args, {
   cwd: root,
   stdio: "inherit",
   shell: process.platform === "win32",
   env: {
-    // `NEXT_PUBLIC_UNIFIED_USER` (the dev-only auto sign-in flag) rides along
-    // in `...process.env` untouched. It is deliberately NOT given an empty
-    // default here: Next.js does not override a variable that is already
-    // set, so an empty default would hide the value that
-    // `frontend/.env.local` supplies. Leaving it unset lets the env file
-    // decide, which keeps that file the single switch for the bypass.
     ...process.env,
     NEXT_PUBLIC_API_URL: apiUrl,
+    // The flag has to be present in the environment, because Next.js inlines
+    // `NEXT_PUBLIC_*` values into the client bundle when it compiles. Without
+    // it here the bundle would fall back to the value in `.env.local`.
+    ...(unifiedUser === undefined
+      ? {}
+      : { NEXT_PUBLIC_UNIFIED_USER: unifiedUser ? "1" : "0" }),
   },
 });
+
+if (unifiedUser !== undefined) {
+  console.log(
+    `Using unified test user: ${unifiedUser ? "on" : "off"}` +
+      (unifiedUserFromEnv
+        ? " (from the environment)"
+        : " (from testing.flags.json)"),
+  );
+}
 
 if (result.error) {
   console.error(`\nFailed to run "${command}": ${result.error.message}\n`);

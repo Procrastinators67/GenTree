@@ -1,0 +1,5 @@
+{
+  "//": "Testing-mode switches for the GenTree frontend. This file is the single source of truth for the flag that switches the sign-in and sign-up forms off while the app is being tested.",
+  "//unifiedUser": "When true, the app signs in as the fixed 'testuser' account automatically and the sign-in / sign-up forms are not shown. Set this to false to turn normal sign-in and sign-up back on.",
+  "unifiedUser": true
+}

@@ -666,12 +666,12 @@ export function isUnifiedUserEnabled(): boolean {
  *
  * HOW TO RESTORE NORMAL SIGN-IN
  * -----------------------------
- * Delete `NEXT_PUBLIC_UNIFIED_USER` from `frontend/.env.local` (or set it
- * to anything other than "1") and rebuild or restart the dev server. The
- * sign-in and sign-up form in `frontend/src/app/login/page.tsx` is
- * untouched and becomes the only way into the app again. Nothing else has
- * to change: the bypass lives only in this helper and in the three places
- * that call it, and all three check `isUnifiedUserEnabled()` first.
+ * Set `"unifiedUser": false` in `frontend/testing.flags.json` and rebuild or
+ * redeploy. The sign-in and sign-up form in
+ * `frontend/src/app/login/page.tsx` is untouched and becomes the only way into
+ * the app again. Nothing else has to change: the bypass lives only in this
+ * helper and in the three places that call it, and all three check
+ * `isUnifiedUserEnabled()` first.
  */
 export async function ensureTestSession(): Promise<void> {
   if (!isUnifiedUserEnabled()) return;

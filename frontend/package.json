@@ -10,7 +10,7 @@
     "start": "next start",
     "lint": "eslint src",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/lib/layout.test.ts src/lib/login-session.test.ts src/lib/api-errors.test.ts src/lib/partial-date.test.ts src/lib/family-connectors.test.ts src/lib/layout-connectors.test.ts src/lib/mock-family.test.ts src/lib/relatives-tree-adapter.test.ts src/lib/layout-stability.test.ts src/lib/add-relative.test.ts",
+    "test": "tsx --test src/lib/layout.test.ts src/lib/login-session.test.ts src/lib/api-errors.test.ts src/lib/testing-flags.test.ts src/lib/partial-date.test.ts src/lib/family-connectors.test.ts src/lib/layout-connectors.test.ts src/lib/mock-family.test.ts src/lib/relatives-tree-adapter.test.ts src/lib/layout-stability.test.ts src/lib/add-relative.test.ts",
     "test:dom": "tsx --tsconfig tsconfig.test.json --import ./src/lib/register-css-hooks.mjs --test src/lib/add-person.test.ts src/lib/partial-date-dom.test.ts src/lib/person-node-dom.test.ts src/lib/tree-canvas-dom.test.ts src/lib/person-handles-dom.test.ts src/lib/relatives-tree-connectors-dom.test.ts src/lib/person-node-animation-dom.test.ts",
     "test:all": "npm run test && npm run test:dom",
     "test:browser": "tsx scripts/browser-tests.ts",
