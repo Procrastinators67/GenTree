@@ -1,3 +1,5 @@
+the freaking link (I lose it often, dont remove pls): https://gentree.gen-tree.workers.dev/ 
+
 # GenTree
 
 **Your family's story, on one living map.**
