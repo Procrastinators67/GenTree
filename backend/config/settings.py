@@ -302,3 +302,41 @@ GENTREE_MAX_UPLOAD_MB = int(os.environ.get("GENTREE_MAX_UPLOAD_MB", "10"))
 GENTREE_DUPLICATE_YEAR_TOLERANCE = int(
     os.environ.get("GENTREE_DUPLICATE_YEAR_TOLERANCE", "3")
 )
+
+# --- Email ---------------------------------------------------------------
+# The password reset link is sent by email, so the backend needs to be able to
+# send mail.
+#
+# When no host is configured the console backend is used, which prints the
+# message to the terminal instead of sending it. That way the flow can be
+# tried and tested locally without any SMTP credentials.
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "1") not in {"0", "false", "False"}
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "no-reply@gentree.local")
+
+if EMAIL_HOST:
+    EMAIL_BACKEND = os.environ.get(
+        "EMAIL_BACKEND", "django.core.mail.backends.smtp.EmailBackend"
+    )
+else:
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+
+# The base address of the frontend.
+#
+# The reset link in the email points at the frontend, not at the API, because
+# the frontend is where the password form is.
+FRONTEND_BASE_URL = os.environ.get(
+    "FRONTEND_BASE_URL", "http://localhost:3000"
+).rstrip("/")
+
+# How long a password reset link stays usable, and how many reset requests
+# one email address may make in an hour.
+GENTREE_PASSWORD_RESET_TTL_MINUTES = int(
+    os.environ.get("GENTREE_PASSWORD_RESET_TTL_MINUTES", "60")
+)
+GENTREE_PASSWORD_RESET_MAX_PER_HOUR = int(
+    os.environ.get("GENTREE_PASSWORD_RESET_MAX_PER_HOUR", "3")
+)

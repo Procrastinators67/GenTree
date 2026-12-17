@@ -23,7 +23,7 @@ import { ProfilePanel } from "@/components/ProfilePanel";
 import { SearchPanel } from "@/components/SearchPanel";
 import { SharePanel } from "@/components/SharePanel";
 import { TreeCanvas } from "@/components/TreeCanvas";
-import { api, ApiError, clearTokens } from "@/lib/api";
+import { api, ApiError, clearTokens, ensureTestSession, isUnifiedUserEnabled } from "@/lib/api";
 import type {
   LayoutMode,
   Marriage,
@@ -144,6 +144,24 @@ export default function TreePage() {
   useEffect(() => {
     loadGraph();
   }, [loadGraph]);
+
+  // With the development-only flag on, opening /tree directly works too:
+  // the fixed test account is signed in before the tree asks for data.
+  // The token that lands in the store makes the render below take the
+  // normal, signed-in path.
+  useEffect(() => {
+    if (token) return;
+    if (!isUnifiedUserEnabled()) return;
+    let cancelled = false;
+    ensureTestSession().catch(() => {
+      // Without a session there is nothing to show, so the page falls back
+      // to the "please sign in" panel below.
+      if (!cancelled) setPeople([]);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
 
   const selectedPerson = useMemo(
     () => people.find((p) => p.id === selectedId) ?? null,

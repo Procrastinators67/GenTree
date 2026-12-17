@@ -2,6 +2,8 @@
  * Thin API client for the GenTree Django backend.
  * Tokens are kept in localStorage and refreshed transparently on 401.
  */
+import { useAppStore } from "@/store/useAppStore";
+
 import type {
   AuthUser,
   Digest,
@@ -250,6 +252,40 @@ export const api = {
 
   me: () => apiRequest<AuthUser>("/api/auth/me/"),
 
+  /**
+   * Ask for a password reset link.
+   *
+   * The endpoint answers the same way whether or not an account exists for
+   * the address, so the message is passed through as it is and the caller
+   * shows it unchanged.
+   */
+  forgotPassword: (email: string) =>
+    apiRequest<{ message: string }>("/api/auth/forgot-password/", {
+      method: "POST",
+      body: { email },
+      auth: false,
+    }),
+
+  /**
+   * Whether a reset link may still be used.
+   *
+   * The address comes back masked, so the page can say which account the
+   * link is for without showing the whole address.
+   */
+  checkResetToken: (token: string) =>
+    apiRequest<{ valid: boolean; email?: string }>(
+      `/api/auth/reset-password/${token}/`,
+      { auth: false },
+    ),
+
+  /** Set a new password with a reset link. */
+  resetPassword: (token: string, newPassword: string) =>
+    apiRequest<{ message: string }>(`/api/auth/reset-password/${token}/`, {
+      method: "POST",
+      body: { new_password: newPassword },
+      auth: false,
+    }),
+
   // --- trees ---
   listTrees: () =>
     apiRequest<{ results: Tree[] }>("/api/trees/").then((d) => d.results ?? []),
@@ -454,3 +490,46 @@ export const api = {
   deleteLifeEvent: (id: number) =>
     apiRequest<void>(`/api/events/${id}/`, { method: "DELETE" }),
 };
+
+/**
+ * The fixed account the app signs in with while it is being tested.
+ *
+ * The same values are used by `python manage.py create_test_user`, which
+ * creates or resets the account and makes sure it owns a tree.
+ */
+const TEST_USERNAME = "testuser";
+const TEST_PASSWORD = "TestTree!2024";
+
+/**
+ * True when the development-only auto sign-in is switched on.
+ *
+ * The flag is read from the environment at build time, so it is inlined
+ * into the client bundle. It is off unless it is exactly "1".
+ */
+export function isUnifiedUserEnabled(): boolean {
+  return process.env.NEXT_PUBLIC_UNIFIED_USER === "1";
+}
+
+/**
+ * Sign in as the fixed test account and put the session in the store.
+ *
+ * This is a development convenience only. It does nothing at all unless
+ * `NEXT_PUBLIC_UNIFIED_USER` is set to "1" at build time.
+ *
+ * HOW TO RESTORE NORMAL SIGN-IN
+ * -----------------------------
+ * Delete `NEXT_PUBLIC_UNIFIED_USER` from `frontend/.env.local` (or set it
+ * to anything other than "1") and rebuild or restart the dev server. The
+ * sign-in and sign-up form in `frontend/src/app/login/page.tsx` is
+ * untouched and becomes the only way into the app again. Nothing else has
+ * to change: the bypass lives only in this helper and in the three places
+ * that call it, and all three check `isUnifiedUserEnabled()` first.
+ */
+export async function ensureTestSession(): Promise<void> {
+  if (!isUnifiedUserEnabled()) return;
+
+  const tokens = await api.login(TEST_USERNAME, TEST_PASSWORD);
+  setTokens(tokens.access, tokens.refresh);
+  const profile = await api.me();
+  useAppStore.getState().setSession(tokens.access, profile);
+}

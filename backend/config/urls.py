@@ -6,7 +6,11 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 
-from accounts.views import UserDeleteViewSet
+from accounts.views import (
+    ForgotPasswordView,
+    ResetPasswordView,
+    UserDeleteViewSet,
+)
 from family.views import (
     LifeEventViewSet,
     MarriageViewSet,
@@ -42,6 +46,16 @@ urlpatterns = [
     path("api/auth/me/", MeView.as_view(), name="me"),
     path("api/auth/token/", TokenObtainPairView.as_view(), name="token"),
     path("api/auth/token/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
+    path(
+        "api/auth/forgot-password/",
+        ForgotPasswordView.as_view(),
+        name="forgot-password",
+    ),
+    path(
+        "api/auth/reset-password/<uuid:token>/",
+        ResetPasswordView.as_view(),
+        name="reset-password",
+    ),
     path("api/invite/<uuid:token>/preview/", InvitePreviewView.as_view(), name="invite-preview"),
     path("api/invite/<uuid:token>/accept/", AcceptInviteView.as_view(), name="invite-accept"),
     path("api/trees/<int:tree_id>/members/", MembershipListView.as_view(), name="tree-members"),

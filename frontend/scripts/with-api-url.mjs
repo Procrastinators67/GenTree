@@ -80,7 +80,16 @@ const result = spawnSync(command, args, {
   cwd: root,
   stdio: "inherit",
   shell: process.platform === "win32",
-  env: { ...process.env, NEXT_PUBLIC_API_URL: apiUrl },
+  env: {
+    // `NEXT_PUBLIC_UNIFIED_USER` (the dev-only auto sign-in flag) rides along
+    // in `...process.env` untouched. It is deliberately NOT given an empty
+    // default here: Next.js does not override a variable that is already
+    // set, so an empty default would hide the value that
+    // `frontend/.env.local` supplies. Leaving it unset lets the env file
+    // decide, which keeps that file the single switch for the bypass.
+    ...process.env,
+    NEXT_PUBLIC_API_URL: apiUrl,
+  },
 });
 
 if (result.error) {

@@ -7,13 +7,33 @@ import { useRouter } from "next/navigation";
 
 import { useAppStore } from "@/store/useAppStore";
 import { BrandMark, BrandWordmark } from "@/components/BrandLogo";
+import { ensureTestSession, isUnifiedUserEnabled } from "@/lib/api";
 
 export default function HomePage() {
   const router = useRouter();
   const token = useAppStore((s) => s.token);
 
   useEffect(() => {
-    if (token) router.replace("/tree");
+    if (token) {
+      router.replace("/tree");
+      return;
+    }
+    // With the development-only flag on, the app signs in as the fixed test
+    // account and goes straight to the tree, so the landing page never asks
+    // the visitor to sign in.
+    if (!isUnifiedUserEnabled()) return;
+    let cancelled = false;
+    ensureTestSession()
+      .then(() => {
+        if (!cancelled) router.replace("/tree");
+      })
+      .catch(() => {
+        // A failure here leaves the visitor on the landing page with the
+        // usual "Get started" link, which is the normal way in.
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [token, router]);
 
   return (
